@@ -69,7 +69,12 @@ typedef struct {
     int   backlight_pct;
     int   mem_avail_mb;
     char  ip_addr[24];
+    char  mac_addr[24];
     char  wifi_ssid[24];
+    char  cloud_mode[16];     /* "aiot" (Aqara) or "miot" (Mijia) */
+    int   hk_running;         /* ha_master running */
+    int   hk_paired;          /* /data/storage/hap non-empty */
+    char  ha_host[64];
     int   relays[3];
 
     /* HA 天气 */
@@ -121,6 +126,9 @@ void rsd_state_poll_ha(rsd_state *st);
 int  rsd_set_relay(int id, int state);
 int  rsd_set_backlight(int pct);
 void rsd_beep(void);
+int  rsd_set_cloud_mode(const char *mode);
+int  rsd_wifi_reconnect(void);
+int  rsd_homekit_reset(void);
 int  rsd_ha_call_service(const char *domain, const char *service, const char *entity_id);
 int  rsd_ha_call_service_json(const char *domain, const char *service, const char *json_body);
 

@@ -4,6 +4,7 @@
 
 #include <arpa/inet.h>
 #include <ctype.h>
+#include <dirent.h>
 #include <fcntl.h>
 #include <netdb.h>
 #include <stdio.h>
@@ -44,7 +45,12 @@ void rsd_state_fill_demo(rsd_state *st)
     st->backlight_pct = 65;
     st->mem_avail_mb = 18;
     snprintf(st->ip_addr, sizeof(st->ip_addr), "10.0.0.119");
+    snprintf(st->mac_addr, sizeof(st->mac_addr), "54:EF:44:41:E4:20");
     snprintf(st->wifi_ssid, sizeof(st->wifi_ssid), "LEDE");
+    snprintf(st->cloud_mode, sizeof(st->cloud_mode), "aiot");
+    st->hk_running = 1;
+    st->hk_paired = 1;
+    snprintf(st->ha_host, sizeof(st->ha_host), "10.0.0.4:8123");
     st->relays[0] = 0; st->relays[1] = 1; st->relays[2] = 1;
 
     st->has_weather = 1;
@@ -212,6 +218,52 @@ void rsd_beep(void)
     (void)write_str_file("/sys/devices/soc0/soc/soc:beeper/play", "1");
 }
 
+int rsd_set_cloud_mode(const char *mode)
+{
+    char out[64];
+    if (!mode || (strcmp(mode, "aiot") != 0 && strcmp(mode, "miot") != 0))
+        return -1;
+    char *argv[] = { "/bin/asetprop", "persist.sys.cloud", (char *)mode, NULL };
+    if (run_argv_quiet(argv, out, sizeof(out)) != 0) {
+        char *argv2[] = { "/usr/bin/asetprop", "persist.sys.cloud", (char *)mode, NULL };
+        return run_argv_quiet(argv2, out, sizeof(out));
+    }
+    return 0;
+}
+
+int rsd_wifi_reconnect(void)
+{
+    char out[128];
+    char *argv[] = { "/usr/sbin/wpa_cli", "-i", "wlan0", "reconnect", NULL };
+    if (run_argv_quiet(argv, out, sizeof(out)) != 0) {
+        char *argv2[] = { "/bin/wpa_cli", "-i", "wlan0", "reconnect", NULL };
+        return run_argv_quiet(argv2, out, sizeof(out));
+    }
+    return 0;
+}
+
+int rsd_homekit_reset(void)
+{
+    DIR *d = opendir("/data/storage/hap");
+    if (d) {
+        struct dirent *de;
+        while ((de = readdir(d)) != NULL) {
+            if (de->d_name[0] == '.') continue;
+            char p[320];
+            snprintf(p, sizeof(p), "/data/storage/hap/%s", de->d_name);
+            unlink(p);
+        }
+        closedir(d);
+    }
+    char out[64];
+    char *argv[] = { "/usr/bin/killall", "ha_master", NULL };
+    if (run_argv_quiet(argv, out, sizeof(out)) != 0) {
+        char *argv2[] = { "/bin/killall", "ha_master", NULL };
+        (void)run_argv_quiet(argv2, out, sizeof(out));
+    }
+    return 0;
+}
+
 void rsd_state_poll_local(rsd_state *st)
 {
     char buf[512], s_per[64], s_dut[64];
@@ -280,6 +332,43 @@ void rsd_state_poll_local(rsd_state *st)
                 memcpy(st->wifi_ssid, p, n);
                 st->wifi_ssid[n] = '\0';
             }
+            p = strstr(buf, "\naddress=");
+            if (p) {
+                p += 9;
+                size_t n = strcspn(p, "\r\n");
+                if (n >= sizeof(st->mac_addr)) n = sizeof(st->mac_addr) - 1;
+                memcpy(st->mac_addr, p, n);
+                st->mac_addr[n] = '\0';
+            }
+        }
+    }
+
+    /* Cloud mode (aiot / miot) */
+    {
+        char *c_argv[] = { "/bin/agetprop", "persist.sys.cloud", NULL };
+        char *c_argv2[] = { "/usr/bin/agetprop", "persist.sys.cloud", NULL };
+        buf[0] = '\0';
+        if (run_argv_quiet(c_argv, buf, sizeof(buf)) != 0)
+            run_argv_quiet(c_argv2, buf, sizeof(buf));
+        size_t n = strcspn(buf, " \r\n\t");
+        buf[n] = '\0';
+        snprintf(st->cloud_mode, sizeof(st->cloud_mode), "%s",
+                 strcmp(buf, "aiot") == 0 ? "aiot" : "miot");
+    }
+
+    /* HomeKit 状态：ha_master 进程 + /data/storage/hap 配对文件 */
+    {
+        char *p_argv[] = { "/bin/pidof", "ha_master", NULL };
+        buf[0] = '\0';
+        st->hk_running = (run_argv_quiet(p_argv, buf, sizeof(buf)) == 0 && buf[0] != '\0');
+        st->hk_paired = 0;
+        DIR *d = opendir("/data/storage/hap");
+        if (d) {
+            struct dirent *de;
+            while ((de = readdir(d)) != NULL) {
+                if (de->d_name[0] != '.') { st->hk_paired = 1; break; }
+            }
+            closedir(d);
         }
     }
 
@@ -375,6 +464,7 @@ void rsd_state_poll_ha(rsd_state *st)
         return;
     if (s1e_conf_split_url(conf.url, host, sizeof(host), &port, 8123) != 0)
         return;
+    snprintf(st->ha_host, sizeof(st->ha_host), "%.48s:%d", host, port);
     if (s1e_http_get(host, port, "/api/states", conf.token, &r) != 0)
         return;
     if (r.status != 200 || !r.body || r.len == 0) {
