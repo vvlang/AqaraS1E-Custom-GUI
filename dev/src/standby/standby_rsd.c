@@ -186,13 +186,6 @@ static long now_ms(void)
     return ts.tv_sec * 1000L + ts.tv_nsec / 1000000L;
 }
 
-/* 通知 s1e_standalone_app 立刻重绘并打开指定原生视图 */
-static void trigger_native_view(const char *flag_path)
-{
-    int fd = open(flag_path, O_WRONLY | O_CREAT | O_TRUNC, 0644);
-    if (fd >= 0) close(fd);
-}
-
 /* 防止 s1e_standalone_app 在 standby_sec 超时后把背光 PWM 关掉导致黑屏 */
 static void ensure_backlight_on(int pct)
 {
@@ -740,12 +733,12 @@ static void render_settings(rsd_canvas *cv, const struct tm *t,
                   pr->beep_on ? p->ok : p->secondary, 255);
     gfx_draw_text(cv, 270, 320, "BEEPER FEEDBACK", 2, p->muted, 210);
 
-    /* 底部双键：BACK（返回控制中心） | NATIVE OS（深层原版设置兜底） (y=372..452) */
+    /* 底部双键：BACK（返回控制中心） | SLEEP（手动息屏，轻触唤醒） (y=372..452) */
     gfx_fill_rrect(cv, 20.0f, 372.0f, 212.0f, 80.0f, 28.0f, p->accent, 240);
     gfx_draw_text_center(cv, 126, 404, "BACK", 3, p->bg, 255);
 
     draw_card(cv, 248.0f, 372.0f, 212.0f, 80.0f, p);
-    gfx_draw_text_center(cv, 354, 404, "NATIVE OS", 2, p->secondary, 240);
+    gfx_draw_text_center(cv, 354, 404, "SLEEP", 3, p->secondary, 245);
 }
 
 static void render_frame(rsd_canvas *cv, int view, const rsd_prefs *pr,
@@ -775,8 +768,7 @@ static void render_frame(rsd_canvas *cv, int view, const rsd_prefs *pr,
 
 enum {
     ACT_NONE      = 0,
-    ACT_EXIT_DASH = 1,   /* 左滑退出到原生主页 */
-    ACT_EXIT_CC   = 6,   /* 右滑或顶边下拉：直接拉出原生控制中心/兜底设置 */
+    ACT_TOGGLE_CC = 1,   /* 左滑 / 右滑 / 顶边下拉：打开或关闭 StandByRSD 控制中心 */
     ACT_NEXT_VIEW = 2,   /* 中部上滑下一视图 */
     ACT_PREV_VIEW = 3,   /* 中部下滑上一视图 */
     ACT_DBL_TAP   = 4,   /* 双击切换主题 */
@@ -840,12 +832,12 @@ static int input_poll(rsd_input *in, int active)
 
                     if (in->start_y < 64 && dy >= 100 && ady > adx) {
                         /* 从屏幕最顶端下拉：拉出 StandByRSD 控制中心 */
-                        action = ACT_EXIT_CC;
+                        action = ACT_TOGGLE_CC;
                     } else if (ady >= 110 && ady > adx * 2) {
                         action = (dy < 0) ? ACT_NEXT_VIEW : ACT_PREV_VIEW;
                     } else if (adx >= 140 && adx > ady * 2) {
-                        /* 左滑 / 右滑统一拉出或关闭 StandByRSD 控制中心，不再误跳出到原版界面 */
-                        action = ACT_EXIT_CC;
+                        /* 左滑 / 右滑统一拉出或关闭 StandByRSD 控制中心 */
+                        action = ACT_TOGGLE_CC;
                     } else if (adx < 45 && ady < 45) {
                         in->tap_x = in->cur_x;
                         in->tap_y = in->cur_y;
@@ -992,7 +984,7 @@ static int handle_tap(int view, int x, int y, rsd_state *st, rsd_prefs *pr, int 
             if (pr->beep_on) rsd_beep();
             return 4;
         }
-        /* 底部右：NATIVE OS 深层原版兜底 */
+        /* 底部右：SLEEP 手动息屏（轻触唤醒） */
         if (x >= 248 && x <= 460 && y >= 372 && y <= 452) {
             if (pr->beep_on) rsd_beep();
             return 1;
@@ -1094,35 +1086,34 @@ int main(int argc, char **argv)
         return 4;
     }
 
-    int active = start_active ? 1 : 0;
+    int sleeping = 0;
     int last_sec = -1;
     int prev_view = view;
     int reboot_armed = 0;
     long last_data_ms = 0;
 
-    if (active)
-        set_touch_grab(in.fd, 1);
+    set_touch_grab(in.fd, 1);
 
-    fprintf(stderr, "[rsd] 启动完成 start=%d idle=%ds view=%d theme=%d (EVIOCGRAB=%d)\n",
-            active, pr.idle_sec, view, pr.theme, g_grabbed);
+    fprintf(stderr, "[rsd] 启动完成 view=%d theme=%d (EVIOCGRAB=%d)\n",
+            view, pr.theme, g_grabbed);
 
     while (!g_stop) {
         long now = now_ms();
-        int act = input_poll(&in, active);
+        int act = input_poll(&in, 1);
 
-        if (!active) {
-            if ((now - in.last_activity_ms) >= (long)pr.idle_sec * 1000L) {
-                active = 1;
+        if (sleeping) {
+            if (act != ACT_NONE) {
+                sleeping = 0;
+                rsd_set_backlight(st.backlight_pct > 5 ? st.backlight_pct : 30);
                 view = pr.default_view;
                 last_sec = -1;
-                set_touch_grab(in.fd, 1);
-                fprintf(stderr, "[rsd] 空闲超时，回到 StandByRSD (view=%d)\n", view);
+                fprintf(stderr, "[rsd] 触摸唤醒屏幕\n");
             } else {
                 usleep(80000);
                 continue;
             }
         } else {
-            if (act == ACT_EXIT_CC) {
+            if (act == ACT_TOGGLE_CC) {
                 reboot_armed = 0;
                 if (view < VIEW_MAIN_CNT) {
                     prev_view = view;
@@ -1131,15 +1122,6 @@ int main(int argc, char **argv)
                     view = prev_view;
                 }
                 last_sec = -1;
-            } else if (act == ACT_EXIT_DASH) {
-                reboot_armed = 0;
-                active = 0;
-                in.last_activity_ms = now;
-                set_touch_grab(in.fd, 0);
-                trigger_native_view("/tmp/open_dashboard_view");
-                fprintf(stderr, "[rsd] 左滑切出到原生主桌面，空闲 %ds 后自动返回 StandBy\n", pr.idle_sec);
-                usleep(120000);
-                continue;
             } else if (act == ACT_NEXT_VIEW) {
                 reboot_armed = 0;
                 if (view >= VIEW_MAIN_CNT) view = prev_view;
@@ -1158,13 +1140,12 @@ int main(int argc, char **argv)
             } else if (act == ACT_TAP) {
                 int r = handle_tap(view, in.tap_x, in.tap_y, &st, &pr, &reboot_armed);
                 if (r == 1) {
-                    active = 0;
-                    in.last_activity_ms = now;
-                    set_touch_grab(in.fd, 0);
-                    trigger_native_view("/tmp/jump_settings");
-                    fprintf(stderr, "[rsd] 点击 NATIVE OS 切出到原版设置，空闲 %ds 后自动返回\n",
-                            pr.idle_sec);
-                    usleep(120000);
+                    /* SLEEP：关闭背光，轻触任意位置唤醒回 StandByRSD */
+                    int fd = open("/sys/class/pwm/pwmchip0/pwm0/enable", O_WRONLY);
+                    if (fd >= 0) { (void)write(fd, "0", 1); close(fd); }
+                    sleeping = 1;
+                    fprintf(stderr, "[rsd] 进入手动息屏，轻触唤醒\n");
+                    usleep(250000);
                     continue;
                 } else if (r == 2) {
                     last_sec = -1;

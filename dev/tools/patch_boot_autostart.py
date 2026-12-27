@@ -57,12 +57,20 @@ if [ -f /data/scripts/dev/cam_view ]; then
         nohup /data/scripts/dev/cam_view >/tmp/cam_view.log 2>&1 &
     fi
 fi
+if [ -f /data/scripts/dev/standby_rsd ]; then
+    if ! pidof standby_rsd >/dev/null 2>&1; then
+        nohup /data/scripts/dev/standby_rsd --start-active >/tmp/standby_rsd.log 2>&1 &
+    fi
+fi
 # ==== S1E-DEV-EXT END ===="""
 
 # --- 插入 B：守护区（缩进 4 空格，与作者风格一致） ---
 BLOCK_KEEPALIVE = """    # ==== S1E-DEV-EXT BEGIN (keepalive)
     if [ -f /data/scripts/dev/cam_view ] && ! pidof cam_view >/dev/null 2>&1; then
         nohup /data/scripts/dev/cam_view >/tmp/cam_view.log 2>&1 &
+    fi
+    if [ -f /data/scripts/dev/standby_rsd ] && ! pidof standby_rsd >/dev/null 2>&1; then
+        nohup /data/scripts/dev/standby_rsd --start-active >/tmp/standby_rsd.log 2>&1 &
     fi
     # ==== S1E-DEV-EXT END ===="""
 
