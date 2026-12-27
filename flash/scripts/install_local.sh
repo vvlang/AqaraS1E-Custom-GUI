@@ -59,7 +59,7 @@ sleep 1
 # 3. Backup existing user configs (explicit file list, not glob-based)
 # ---------------------------------------------------------------------------
 BACKUP_DIR="/data/scripts_backup_$(date +%s)"
-USER_CONFIGS="layout_p0.json sys_settings.json ha_config.json ha_cards.json lock_text.json notify_history.json energy_stats.json passwd .gesture_guide_seen dev/standby_config.json dev/standby_photo.jpg dev/standby_photo.png dev/cam_config.json"
+USER_CONFIGS="layout_p0.json sys_settings.json ha_config.json ha_cards.json lock_text.json notify_history.json energy_stats.json passwd .gesture_guide_seen dev/standby_config.json dev/rsd_pages.json dev/standby_photo.jpg dev/standby_photo.png dev/cam_config.json"
 HAS_CFG=0
 for CFG in $USER_CONFIGS; do
     if [ -f "$TARGET_DIR/$CFG" ]; then

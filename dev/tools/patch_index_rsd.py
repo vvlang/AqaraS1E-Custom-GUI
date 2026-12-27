@@ -247,18 +247,191 @@ THEME_AND_PRUNE_JS = """<!-- RSD-THEME-JS-BEGIN -->
       haTab.appendChild(htip);
     }
 
-    /* tab-editor: 隐藏旧引擎专属样式字段（保留网格/位置/实体/继电器/名称） */
+    /* tab-editor: 用 StandByRSD 固定美学模板页面管理器替换旧自由像素画布 */
     var ed=document.getElementById('tab-editor');
-    if(ed){
-      var obsoleteLabels=['名称颜色','图标 (可选择)','展示背景颜色','启用背景','外框颜色','启用外框','状态外框','背景图片','操作方式','内联操作','显示模式行','显示离开模式行'];
-      ed.querySelectorAll('.form-group').forEach(function(fg){
-        var lb=fg.querySelector('label');
-        var tx=lb?lb.textContent:'';
-        for(var i=0;i<obsoleteLabels.length;i++){
-          if(tx.indexOf(obsoleteLabels[i])>=0){ fg.style.display='none'; break; }
-        }
-      });
+    if(ed && !document.getElementById('rsdPageManager')){
+      Array.prototype.forEach.call(ed.children, function(ch){ ch.style.display='none'; });
+      var navEd=document.querySelector('button[onclick*="switchTab(\'editor\'"]');
+      if(navEd) navEd.textContent='🎨 模板页面与设备管理';
+      var pm=document.createElement('div');
+      pm.id='rsdPageManager';
+      pm.innerHTML=
+        '<div class="glass-card" style="margin-bottom:18px;">'
+        +'  <div class="card-title">'
+        +'    <span>🎨 StandByRSD 固定美学模板页面管理</span>'
+        +'    <span class="slot-badge">保存后 1 秒内热生效 · 无实体自动隐藏</span>'
+        +'  </div>'
+        +'  <div style="font-size:13px;color:var(--text-secondary);margin-bottom:14px;">每个页面采用统一 StandByRSD 美学模板；可调整顺序、设置「自动（无实体隐藏）/ 始终显示 / 隐藏」，并按页筛选要展示的 HA 设备（不勾选则自动发现该类全部设备）。</div>'
+        +'  <div id="rsdPagesList" style="display:flex;flex-direction:column;gap:12px;">加载中...</div>'
+        +'  <div style="margin-top:16px;display:flex;gap:10px;flex-wrap:wrap;">'
+        +'    <button type="button" class="btn-primary" id="rsdBtnSavePages">💾 保存模板页面配置并立即生效</button>'
+        +'    <button type="button" class="btn-secondary" id="rsdBtnResetPages">恢复默认顺序与自动发现</button>'
+        +'  </div>'
+        +'</div>';
+      ed.appendChild(pm);
+      initRsdPageManager();
     }
+  }
+
+  var RSD_PAGE_META=[
+    {id:'dashboard',  icon:'🏠', title:'综合首页', desc:'圆表盘 + 大日历 + 天气温度 + 实时功率 & 物理 3 路开关', domains:[]},
+    {id:'lights',     icon:'💡', title:'灯控页面', desc:'自适应 2/4/6 卡片网格 + 分页 + 全部开启/关闭', domains:['light','switch','relay']},
+    {id:'covers',     icon:'🪟', title:'窗帘页面', desc:'多窗帘顶部胶囊切换 + 开合度可视化轨 + 全开/暂停/全关', domains:['cover']},
+    {id:'climate',    icon:'❄️', title:'空调页面', desc:'多空调切换 + 超大温度调节 + 制冷/制热/除湿/关闭', domains:['climate']},
+    {id:'floor_heat', icon:'🔥', title:'地暖页面', desc:'暖琥珀色系 + 多房间切换 + 设定/地面温度 + 采暖/节能/关闭', domains:['climate']},
+    {id:'humidifier', icon:'💧', title:'除湿 / 加湿', desc:'水滴环 + 目标/当前湿度调节 + 电源大胶囊', domains:['humidifier']},
+    {id:'purifier',   icon:'🍃', title:'净化 / 新风', desc:'多设备切换 + 动态扇叶 + 风速滑条 + 开关/摇头', domains:['fan']},
+    {id:'vacuum',     icon:'🤖', title:'扫地机页面', desc:'圆形雷达状态 + 电量显示 + 清扫/暂停/回充/定位', domains:['vacuum']},
+    {id:'scenes',     icon:'✨', title:'场景 / 脚本', desc:'2×3 大圆角场景触发网格 + 分页切换', domains:['scene','script']},
+    {id:'media',      icon:'🎵', title:'媒体控制', desc:'当前播放曲目 + 律动条 + 上一曲/播放暂停/下一曲', domains:['media_player']}
+  ];
+  var rsdPagesState=[];
+  var rsdAllHaEnts=[];
+
+  function defaultPagesState(){
+    return RSD_PAGE_META.map(function(m){
+      return {id:m.id, mode:(m.id==='dashboard'?'show':'auto'), entities:[]};
+    });
+  }
+
+  function initRsdPageManager(){
+    rsdPagesState=defaultPagesState();
+    Promise.all([
+      rsdExec('cat /data/scripts/dev/rsd_pages.json 2>/dev/null').catch(function(){return '';}),
+      fetch('/cgi-bin/api.cgi?action=get_ha_entities').then(function(r){return r.json();}).catch(function(){return [];})
+    ]).then(function(arr){
+      var txt=arr[0]||'';
+      try{
+        var m=txt.match(/"output"\\s*:\\s*"([\\s\\S]*?)"\\s*\\}/);
+        var raw=m?m[1].replace(/\\\\n/g,'\\n').replace(/\\\\"/g,'"'):txt;
+        var jm=raw.match(/\\{[\\s\\S]*\\}/);
+        if(jm){
+          var parsed=JSON.parse(jm[0]);
+          if(parsed && Array.isArray(parsed.pages) && parsed.pages.length>0){
+            var seen={};
+            rsdPagesState=[];
+            parsed.pages.forEach(function(pg){
+              if(RSD_PAGE_META.some(function(x){return x.id===pg.id;})){
+                seen[pg.id]=1;
+                rsdPagesState.push({id:pg.id, mode:pg.mode||'auto', entities:Array.isArray(pg.entities)?pg.entities:[]});
+              }
+            });
+            RSD_PAGE_META.forEach(function(x){
+              if(!seen[x.id]) rsdPagesState.push({id:x.id, mode:(x.id==='dashboard'?'show':'auto'), entities:[]});
+            });
+          }
+        }
+      }catch(e){}
+      var rawEnts=Array.isArray(arr[1])?arr[1]:(arr[1].entities||arr[1].data||[]);
+      rsdAllHaEnts=[
+        {entity_id:'relay.1', name:'物理开关 1'},
+        {entity_id:'relay.2', name:'物理开关 2'},
+        {entity_id:'relay.3', name:'物理开关 3'}
+      ].concat(rawEnts.map(function(it){
+        return {entity_id:it.entity_id||'', name:it.name||it.friendly_name||it.entity_id||''};
+      }).filter(function(it){return !!it.entity_id;}));
+      renderRsdPagesList();
+    });
+
+    document.getElementById('rsdBtnSavePages').addEventListener('click', function(){
+      var payload=JSON.stringify({pages:rsdPagesState}, null, 2);
+      var cmd="cat << 'EOF' > /data/scripts/dev/rsd_pages.json\\n"+payload+"\\nEOF\\n";
+      rsdExec(cmd).then(function(){
+        rsdToast('✅ 页面模板配置已保存，S1E 屏幕 1 秒内热更新！', false);
+      }).catch(function(e){rsdToast('❌ 保存失败：'+e.message, true);});
+    });
+    document.getElementById('rsdBtnResetPages').addEventListener('click', function(){
+      rsdPagesState=defaultPagesState();
+      renderRsdPagesList();
+      rsdToast('已重置为默认顺序，点击「保存」生效', false);
+    });
+  }
+
+  function renderRsdPagesList(){
+    var box=document.getElementById('rsdPagesList');
+    if(!box) return;
+    box.innerHTML='';
+    rsdPagesState.forEach(function(pg, idx){
+      var meta=RSD_PAGE_META.find(function(x){return x.id===pg.id;}) || {icon:'📄',title:pg.id,desc:'',domains:[]};
+      var candidates=rsdAllHaEnts.filter(function(e){
+        var d=e.entity_id.split('.')[0];
+        return meta.domains.indexOf(d)>=0;
+      });
+      var selMap={};
+      (pg.entities||[]).forEach(function(e){ selMap[e.entity_id]=e.name||e.entity_id; });
+      var selCount=Object.keys(selMap).length;
+      var autoCount=(pg.id==='dashboard')?1:candidates.filter(function(e){return e.entity_id.indexOf('relay.')!==0;}).length;
+      var badgeTxt=selCount>0?('已手动指定 '+selCount+' 台'):(autoCount>0?('自动发现 '+autoCount+' 台'):'无实体 · 自动隐藏');
+
+      var card=document.createElement('div');
+      card.style.cssText='background:#0c0e12;border:1px solid var(--border-card);border-radius:16px;padding:14px 16px;';
+      card.innerHTML=
+        '<div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;">'
+        +'  <div>'
+        +'    <div style="font-size:15px;font-weight:700;">'+meta.icon+' '+meta.title+' <span class="slot-badge" style="margin-left:6px;font-size:11px;">'+badgeTxt+'</span></div>'
+        +'    <div style="font-size:12px;color:var(--text-secondary);margin-top:3px;">'+meta.desc+'</div>'
+        +'  </div>'
+        +'  <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">'
+        +'    <select class="form-select rsd-pm-mode" data-idx="'+idx+'" style="width:auto;padding:6px 10px;font-size:12px;">'
+        +'      <option value="auto"'+(pg.mode==='auto'?' selected':'')+'>自动（无实体隐藏）</option>'
+        +'      <option value="show"'+(pg.mode==='show'?' selected':'')+'>始终显示</option>'
+        +'      <option value="hide"'+(pg.mode==='hide'?' selected':'')+'>隐藏此页</option>'
+        +'    </select>'
+        +'    <button type="button" class="btn-secondary rsd-pm-up" data-idx="'+idx+'" style="padding:6px 10px;font-size:12px;">↑</button>'
+        +'    <button type="button" class="btn-secondary rsd-pm-dn" data-idx="'+idx+'" style="padding:6px 10px;font-size:12px;">↓</button>'
+        +(meta.domains.length>0?'<button type="button" class="btn-secondary rsd-pm-pick" data-idx="'+idx+'" style="padding:6px 12px;font-size:12px;">筛选设备 ▾</button>':'')
+        +'  </div>'
+        +'</div>'
+        +(meta.domains.length>0?'<div class="rsd-pm-drawer" data-idx="'+idx+'" style="display:none;margin-top:12px;padding-top:12px;border-top:1px solid var(--border-card);max-height:220px;overflow-y:auto;"></div>':'');
+      box.appendChild(card);
+
+      var drawer=card.querySelector('.rsd-pm-drawer');
+      if(drawer){
+        if(candidates.length===0){
+          drawer.innerHTML='<div style="font-size:12px;color:var(--text-muted);">当前 Home Assistant 中未检测到该类型实体。</div>';
+        } else {
+          candidates.forEach(function(ent){
+            var checked=selMap.hasOwnProperty(ent.entity_id);
+            var row=document.createElement('label');
+            row.style.cssText='display:flex;align-items:center;gap:8px;padding:4px 0;font-size:13px;cursor:pointer;';
+            row.innerHTML='<input type="checkbox" '+(checked?'checked':'')+' data-eid="'+ent.entity_id+'" data-name="'+ent.name.replace(/"/g,'&quot;')+'">'
+              +'<span style="color:var(--text-primary);">'+ent.name+'</span>'
+              +'<span style="color:var(--text-muted);font-size:11px;">'+ent.entity_id+'</span>';
+            row.querySelector('input').addEventListener('change', function(ev){
+              var eid=ev.target.dataset.eid, nm=ev.target.dataset.name;
+              if(ev.target.checked){
+                if(!pg.entities.some(function(x){return x.entity_id===eid;})) pg.entities.push({entity_id:eid, name:nm});
+              } else {
+                pg.entities=pg.entities.filter(function(x){return x.entity_id!==eid;});
+              }
+            });
+            drawer.appendChild(row);
+          });
+        }
+      }
+    });
+
+    box.querySelectorAll('.rsd-pm-mode').forEach(function(sel){
+      sel.addEventListener('change', function(e){ rsdPagesState[Number(e.target.dataset.idx)].mode=e.target.value; });
+    });
+    box.querySelectorAll('.rsd-pm-up').forEach(function(btn){
+      btn.addEventListener('click', function(e){
+        var i=Number(e.target.dataset.idx);
+        if(i>0){ var t=rsdPagesState[i-1]; rsdPagesState[i-1]=rsdPagesState[i]; rsdPagesState[i]=t; renderRsdPagesList(); }
+      });
+    });
+    box.querySelectorAll('.rsd-pm-dn').forEach(function(btn){
+      btn.addEventListener('click', function(e){
+        var i=Number(e.target.dataset.idx);
+        if(i<rsdPagesState.length-1){ var t=rsdPagesState[i+1]; rsdPagesState[i+1]=rsdPagesState[i]; rsdPagesState[i]=t; renderRsdPagesList(); }
+      });
+    });
+    box.querySelectorAll('.rsd-pm-pick').forEach(function(btn){
+      btn.addEventListener('click', function(e){
+        var d=box.querySelector('.rsd-pm-drawer[data-idx="'+e.target.dataset.idx+'"]');
+        if(d) d.style.display=(d.style.display==='none'?'block':'none');
+      });
+    });
   }
 
   document.addEventListener('DOMContentLoaded', function(){

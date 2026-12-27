@@ -50,7 +50,7 @@ fi
 python3 "$ROOT/dev/tools/patch_index_rsd.py" "$STAGE/index.html"
 
 # 更新包内与仓库根的 version.json
-VERSION="v2.9.0"
+VERSION="v3.0.0"
 VER_CODE=20261227
 REL_DATE="2026-12-27"
 
@@ -61,14 +61,14 @@ d = json.load(open(root_v, "r", encoding="utf-8"))
 d["version"] = ver
 d["version_code"] = int(code)
 d["release_date"] = rdate
-d["title"] = f"{ver} StandByRSD 全中文 30FPS 界面 + 5 套待机模板 + layout_p0 热重载 + MCP 服务端整合版"
+d["title"] = f"{ver} StandByRSD 全套固定美学模板页（灯控/窗帘/空调/地暖/除湿/净化/扫地机/场景）整合版"
 d["changelog"] = (
-    "1. StandByRSD 全中文 30FPS 原生替换引擎：抗锯齿中文矢量点阵字库、经典黑/夜间红双主题与 30FPS 顺滑翻页动画\n"
-    "2. 5 套可切换待机画面模板：世界地图（含实时晨昏线）、自定义照片（支持 8080 网页 480x480 裁剪上传）、数字时钟、方形表盘、时钟日历\n"
-    "3. 打通可视化排版编辑器（layout_p0.json 热重载）：保存后 1 秒内自动生效，并保留经典四宫格综合卡片页与 HA 空调/窗帘/风扇/除湿/场景/媒体专精页\n"
-    "4. 新增 8080 网页待机设置页（/standby_settings.html）与配置热重载，支持随时更换模板、城市、护眼模式与自定义照片\n"
-    "5. 内置零常驻 MCP Streamable HTTP 服务端（/cgi-bin/mcp_cgi）与摄像头查看/设置模块（cam_view + cam_cgi）\n"
-    "6. 修复 safe_png_recv 分包边界、cam_cgi 安全加固与 post_init.sh SIGSTOP 冻结防抢屏看门狗"
+    "1. 全套 10 个 StandByRSD 固定美学域模板页：综合首页、灯控（自适应 2/4/6 卡片+分页+全开全关）、窗帘、空调、地暖、除湿加湿、净化新风、扫地机、场景、媒体\n"
+    "2. 多设备优雅呈现：单页多台设备自动顶部胶囊栏一键切换，无对应实体时自动隐藏空页面\n"
+    "3. 8080 后台全面 StandByRSD 化（支持经典黑/夜间红切换），原自由像素编辑器升级为「模板页面与设备管理器」，支持开关/排序/按页分配实体 1 秒热生效\n"
+    "4. 5 套待机画面模板（世界地图/自定义照片/数字时钟/方形表盘/时钟日历）内嵌为原生 Tab\n"
+    "5. StandByRSD 原生接管 RESTful 屏幕通知/门铃抓拍弹窗、高温告警与 4 位 PIN 安全密码锁\n"
+    "6. 内置零常驻 MCP Streamable HTTP 服务端与摄像头模块"
 )
 for out in (root_v, stage_v):
     open(out, "w", encoding="utf-8").write(json.dumps(d, ensure_ascii=False, indent=2) + "\n")

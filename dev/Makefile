@@ -149,14 +149,14 @@ $(BUILDDIR)/mcp_cgi: $(MCP_DIR)/mcp_cgi.c $(CAM_DIR)/s1e_conf.c
 
 $(BUILDDIR)/standby_rsd: $(RSD_DIR)/standby_rsd.c $(RSD_DIR)/rsd_gfx.c \
                          $(RSD_DIR)/rsd_data.c $(RSD_DIR)/rsd_ha_views.c \
-                         $(RSD_DIR)/rsd_settings.c $(RSD_DIR)/rsd_layout.c \
+                         $(RSD_DIR)/rsd_settings.c $(RSD_DIR)/rsd_pages.c \
                          $(RSD_DIR)/rsd_photo.c $(RSD_DIR)/rsd_overlay.c \
                          $(CAM_DIR)/s1e_conf.c $(CAM_DIR)/s1e_http.c $(CAM_DIR)/s1e_fb.c
 	@mkdir -p $(BUILDDIR)
 	$(CROSS_CC) $(CFLAGS) -I$(CAM_DIR) -I$(RSD_DIR) \
 	    $(RSD_DIR)/standby_rsd.c $(RSD_DIR)/rsd_gfx.c $(RSD_DIR)/rsd_data.c \
 	    $(RSD_DIR)/rsd_ha_views.c $(RSD_DIR)/rsd_settings.c \
-	    $(RSD_DIR)/rsd_layout.c $(RSD_DIR)/rsd_photo.c $(RSD_DIR)/rsd_overlay.c \
+	    $(RSD_DIR)/rsd_pages.c $(RSD_DIR)/rsd_photo.c $(RSD_DIR)/rsd_overlay.c \
 	    $(CAM_DIR)/s1e_conf.c $(CAM_DIR)/s1e_http.c $(CAM_DIR)/s1e_fb.c \
 	    -lm -lpthread -o $@ $(LDFLAGS)
 	@$(CROSS_STRIP) $@ 2>/dev/null || true

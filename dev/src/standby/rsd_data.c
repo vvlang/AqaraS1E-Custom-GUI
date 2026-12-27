@@ -65,73 +65,130 @@ void rsd_state_fill_demo(rsd_state *st)
     snprintf(st->media_artist, sizeof(st->media_artist), "M83");
     snprintf(st->media_source, sizeof(st->media_source), "LIVING ROOM");
 
+    st->light_count = 6;
+    snprintf(st->lights[0].entity_id, 64, "light.ke_ting_deng");
+    snprintf(st->lights[0].domain, 16, "light");
+    snprintf(st->lights[0].label, 48, "客厅主灯");
+    st->lights[0].is_on = 1;
+    snprintf(st->lights[1].entity_id, 64, "light.ke_ting_deng_2");
+    snprintf(st->lights[1].domain, 16, "light");
+    snprintf(st->lights[1].label, 48, "筒灯");
+    st->lights[1].is_on = 1;
+    snprintf(st->lights[2].entity_id, 64, "light.ke_ting_deng_3");
+    snprintf(st->lights[2].domain, 16, "light");
+    snprintf(st->lights[2].label, 48, "飘窗灯带");
+    st->lights[2].is_on = 0;
+    snprintf(st->lights[3].entity_id, 64, "light.wo_shi_bi_deng_2");
+    snprintf(st->lights[3].domain, 16, "light");
+    snprintf(st->lights[3].label, 48, "卧室壁灯");
+    st->lights[3].is_on = 0;
+    snprintf(st->lights[4].entity_id, 64, "light.men_ting_deng");
+    snprintf(st->lights[4].domain, 16, "light");
+    snprintf(st->lights[4].label, 48, "玄关灯");
+    st->lights[4].is_on = 1;
+    snprintf(st->lights[5].entity_id, 64, "light.wei_sheng_jian_deng");
+    snprintf(st->lights[5].domain, 16, "light");
+    snprintf(st->lights[5].label, 48, "卫生间灯");
+    st->lights[5].is_on = 0;
+
     st->tile_count = 4;
-    snprintf(st->tiles[0].entity_id, 64, "light.living_room");
-    snprintf(st->tiles[0].domain, 16, "light");
-    snprintf(st->tiles[0].label, 24, "LIVING LIGHT");
-    st->tiles[0].is_on = 1;
-    snprintf(st->tiles[1].entity_id, 64, "light.desk_lamp");
-    snprintf(st->tiles[1].domain, 16, "light");
-    snprintf(st->tiles[1].label, 24, "DESK LAMP");
-    st->tiles[1].is_on = 0;
-    snprintf(st->tiles[2].entity_id, 64, "switch.air_purifier");
-    snprintf(st->tiles[2].domain, 16, "switch");
-    snprintf(st->tiles[2].label, 24, "PURIFIER");
-    st->tiles[2].is_on = 1;
-    snprintf(st->tiles[3].entity_id, 64, "switch.coffee_maker");
-    snprintf(st->tiles[3].domain, 16, "switch");
-    snprintf(st->tiles[3].label, 24, "COFFEE");
-    st->tiles[3].is_on = 0;
+    for (int i = 0; i < 4; i++) st->tiles[i] = st->lights[i];
 
-    st->climate.valid = 1;
-    snprintf(st->climate.entity_id, 64, "climate.living_room_ac");
-    snprintf(st->climate.label, 24, "LIVING AC");
-    snprintf(st->climate.hvac_mode, 16, "cool");
-    st->climate.target_temp = 24;
-    st->climate.current_temp = 26;
+    st->climate_count = 2;
+    st->climates[0].valid = 1;
+    snprintf(st->climates[0].entity_id, 64, "climate.living_room_ac");
+    snprintf(st->climates[0].label, 48, "客厅空调");
+    snprintf(st->climates[0].hvac_mode, 16, "cool");
+    st->climates[0].target_temp = 24;
+    st->climates[0].current_temp = 26;
+    st->climates[1].valid = 1;
+    snprintf(st->climates[1].entity_id, 64, "climate.bedroom_ac");
+    snprintf(st->climates[1].label, 48, "主卧空调");
+    snprintf(st->climates[1].hvac_mode, 16, "off");
+    st->climates[1].target_temp = 25;
+    st->climates[1].current_temp = 24;
+    st->climate = st->climates[0];
 
-    st->cover_count = 2;
-    snprintf(st->covers[0].entity_id, 64, "cover.living_curtain");
-    snprintf(st->covers[0].label, 24, "LIVING CURTAIN");
+    st->floor_heat_count = 2;
+    st->floor_heats[0].valid = 1;
+    snprintf(st->floor_heats[0].entity_id, 64, "climate.living_floor_heat");
+    snprintf(st->floor_heats[0].label, 48, "客厅地暖");
+    snprintf(st->floor_heats[0].hvac_mode, 16, "heat");
+    st->floor_heats[0].target_temp = 22;
+    st->floor_heats[0].current_temp = 21;
+    st->floor_heats[1].valid = 1;
+    snprintf(st->floor_heats[1].entity_id, 64, "climate.bedroom_floor_heat");
+    snprintf(st->floor_heats[1].label, 48, "主卧地暖");
+    snprintf(st->floor_heats[1].hvac_mode, 16, "off");
+    st->floor_heats[1].target_temp = 20;
+    st->floor_heats[1].current_temp = 19;
+
+    st->cover_count = 3;
+    snprintf(st->covers[0].entity_id, 64, "cover.ke_ting_chuang_lian");
+    snprintf(st->covers[0].label, 48, "客厅窗帘");
     snprintf(st->covers[0].state, 16, "open");
     st->covers[0].position = 68;
-    snprintf(st->covers[1].entity_id, 64, "cover.bedroom_blind");
-    snprintf(st->covers[1].label, 24, "BEDROOM BLIND");
-    snprintf(st->covers[1].state, 16, "closed");
-    st->covers[1].position = 0;
+    snprintf(st->covers[1].entity_id, 64, "cover.ke_ting_sha_lian");
+    snprintf(st->covers[1].label, 48, "客厅纱帘");
+    snprintf(st->covers[1].state, 16, "open");
+    st->covers[1].position = 100;
+    snprintf(st->covers[2].entity_id, 64, "cover.wo_shi_da_yi_ju");
+    snprintf(st->covers[2].label, 48, "大衣柜");
+    snprintf(st->covers[2].state, 16, "closed");
+    st->covers[2].position = 0;
 
     st->fan_count = 2;
-    snprintf(st->fans[0].entity_id, 64, "fan.living_fan");
-    snprintf(st->fans[0].label, 24, "LIVING FAN");
+    snprintf(st->fans[0].entity_id, 64, "fan.zhimi_ua1_f980_air_fresh");
+    snprintf(st->fans[0].label, 48, "新风机");
     st->fans[0].is_on = 1;
     st->fans[0].percentage = 60;
-    st->fans[0].oscillating = 1;
-    snprintf(st->fans[1].entity_id, 64, "fan.desk_fan");
-    snprintf(st->fans[1].label, 24, "DESK FAN");
-    st->fans[1].is_on = 0;
-    st->fans[1].percentage = 0;
+    st->fans[0].oscillating = 0;
+    st->fans[0].is_purifier = 1;
+    snprintf(st->fans[1].entity_id, 64, "fan.zhimi_ja2_6bef_air_purifier");
+    snprintf(st->fans[1].label, 48, "消毒空气净化器");
+    st->fans[1].is_on = 1;
+    st->fans[1].percentage = 40;
+    st->fans[1].is_purifier = 1;
 
-    st->hum.valid = 1;
-    snprintf(st->hum.entity_id, 64, "humidifier.dehumidifier");
-    snprintf(st->hum.label, 24, "DEHUMIDIFIER");
-    st->hum.is_on = 1;
-    st->hum.target_hum = 50;
-    st->hum.current_hum = 58;
-    snprintf(st->hum.mode, 20, "DRY");
+    st->hum_count = 1;
+    st->hums[0].valid = 1;
+    snprintf(st->hums[0].entity_id, 64, "humidifier.dmaker_22l_d8c6_dehumidifier");
+    snprintf(st->hums[0].label, 48, "除湿机");
+    st->hums[0].is_on = 1;
+    st->hums[0].target_hum = 50;
+    st->hums[0].current_hum = 58;
+    snprintf(st->hums[0].mode, 20, "DRY");
+    st->hum = st->hums[0];
 
-    st->scene_count = 4;
+    st->vacuum_count = 2;
+    snprintf(st->vacuums[0].entity_id, 64, "vacuum.roborock_a23_085f_robot_cleaner");
+    snprintf(st->vacuums[0].label, 48, "石头扫地机");
+    snprintf(st->vacuums[0].state, 24, "cleaning");
+    st->vacuums[0].battery = 82;
+    snprintf(st->vacuums[1].entity_id, 64, "vacuum.shi_tou_sao_tuo_ji_qi_ren_t7s_plus");
+    snprintf(st->vacuums[1].label, 48, "二楼扫地机");
+    snprintf(st->vacuums[1].state, 24, "docked");
+    st->vacuums[1].battery = 100;
+
+    st->scene_count = 6;
     snprintf(st->scenes[0].entity_id, 64, "scene.movie_night");
     snprintf(st->scenes[0].domain, 16, "scene");
-    snprintf(st->scenes[0].label, 24, "MOVIE NIGHT");
+    snprintf(st->scenes[0].label, 48, "观影模式");
     snprintf(st->scenes[1].entity_id, 64, "scene.good_morning");
     snprintf(st->scenes[1].domain, 16, "scene");
-    snprintf(st->scenes[1].label, 24, "GOOD MORNING");
+    snprintf(st->scenes[1].label, 48, "早安唤醒");
     snprintf(st->scenes[2].entity_id, 64, "scene.leave_home");
     snprintf(st->scenes[2].domain, 16, "scene");
-    snprintf(st->scenes[2].label, 24, "LEAVE HOME");
+    snprintf(st->scenes[2].label, 48, "离家布防");
     snprintf(st->scenes[3].entity_id, 64, "script.all_lights_off");
     snprintf(st->scenes[3].domain, 16, "script");
-    snprintf(st->scenes[3].label, 24, "ALL OFF");
+    snprintf(st->scenes[3].label, 48, "全屋关灯");
+    snprintf(st->scenes[4].entity_id, 64, "script.yuba_heat");
+    snprintf(st->scenes[4].domain, 16, "script");
+    snprintf(st->scenes[4].label, 48, "浴霸取暖");
+    snprintf(st->scenes[5].entity_id, 64, "script.yuba_vent");
+    snprintf(st->scenes[5].domain, 16, "script");
+    snprintf(st->scenes[5].label, 48, "浴霸换气");
 }
 
 static int read_first_line(const char *path, char *buf, size_t cap)
@@ -387,6 +444,42 @@ void rsd_state_poll_local(rsd_state *st)
     }
 }
 
+void rsd_unescape_json_utf8(char *s)
+{
+    char *r = s, *w = s;
+    while (*r) {
+        if (r[0] == '\\' && r[1] == 'u' &&
+            r[2] && r[3] && r[4] && r[5]) {
+            unsigned int cp = 0;
+            int ok = 1;
+            for (int i = 0; i < 4; i++) {
+                char c = r[2 + i];
+                cp <<= 4;
+                if (c >= '0' && c <= '9') cp |= (unsigned)(c - '0');
+                else if (c >= 'a' && c <= 'f') cp |= (unsigned)(c - 'a' + 10);
+                else if (c >= 'A' && c <= 'F') cp |= (unsigned)(c - 'A' + 10);
+                else { ok = 0; break; }
+            }
+            if (ok) {
+                if (cp < 0x80u) {
+                    *w++ = (char)cp;
+                } else if (cp < 0x800u) {
+                    *w++ = (char)(0xC0u | (cp >> 6));
+                    *w++ = (char)(0x80u | (cp & 0x3Fu));
+                } else {
+                    *w++ = (char)(0xE0u | (cp >> 12));
+                    *w++ = (char)(0x80u | ((cp >> 6) & 0x3Fu));
+                    *w++ = (char)(0x80u | (cp & 0x3Fu));
+                }
+                r += 6;
+                continue;
+            }
+        }
+        *w++ = *r++;
+    }
+    *w = '\0';
+}
+
 static void sanitize_ascii(const char *in, char *out, size_t cap)
 {
     size_t o = 0;
@@ -400,6 +493,37 @@ static void sanitize_ascii(const char *in, char *out, size_t cap)
     }
     while (o > 0 && out[o - 1] == ' ') o--;
     out[o] = '\0';
+}
+
+/* 优先提取 UTF-8 中文 friendly_name，缺失时退回实体后缀 */
+static void extract_label(const char *ent_buf, const char *eid_suffix,
+                          char *out, size_t cap, const char *fallback)
+{
+    char fn[96] = "";
+    if (s1e_json_get_string(ent_buf, "friendly_name", fn, sizeof(fn)) == 0 && fn[0]) {
+        rsd_unescape_json_utf8(fn);
+        if (cap > 0) {
+            strncpy(out, fn, cap - 1);
+            out[cap - 1] = '\0';
+        }
+        return;
+    }
+    sanitize_ascii(eid_suffix, out, cap);
+    if (!out[0] && fallback) snprintf(out, cap, "%s", fallback);
+}
+
+static int str_contains_ci(const char *hay, const char *needle)
+{
+    if (!hay || !needle || !*needle) return 0;
+    size_t nl = strlen(needle);
+    for (; *hay; hay++) {
+        size_t i = 0;
+        while (i < nl && hay[i] &&
+               tolower((unsigned char)hay[i]) == tolower((unsigned char)needle[i]))
+            i++;
+        if (i == nl) return 1;
+    }
+    return 0;
 }
 
 static int extract_eid(const char *p, char *out, size_t cap)
@@ -524,49 +648,73 @@ void rsd_state_poll_ha_cb(rsd_state *st, void (*on_states)(const char *json, voi
         }
     }
 
-    /* 3. light.* / switch.* 快捷磁贴 */
+    /* 3. light.* 灯控（最多 18 盏） */
+    st->light_count = 0;
     st->tile_count = 0;
-    const char *domains[2] = { "light", "switch" };
-    for (int d = 0; d < 2 && st->tile_count < RSD_MAX_TILES; d++) {
-        size_t dl = strlen(domains[d]);
+    {
         const char *p = body;
-        while ((p = strstr(p, "\"entity_id\"")) != NULL && st->tile_count < RSD_MAX_TILES) {
+        while ((p = strstr(p, "\"entity_id\"")) != NULL && st->light_count < RSD_MAX_LIGHTS) {
             char eid[64], raw_st[24] = "";
             if (extract_eid(p + 11, eid, sizeof(eid)) == 0 &&
-                strncmp(eid, domains[d], dl) == 0 && eid[dl] == '.') {
+                strncmp(eid, "light.", 6) == 0) {
                 slice_entity(p, ent_buf, sizeof(ent_buf));
                 s1e_json_get_string(ent_buf, "state", raw_st, sizeof(raw_st));
                 if (strcmp(raw_st, "on") == 0 || strcmp(raw_st, "off") == 0) {
-                    rsd_ha_tile *tl = &st->tiles[st->tile_count++];
+                    rsd_ha_tile *tl = &st->lights[st->light_count++];
+                    memset(tl, 0, sizeof(*tl));
                     snprintf(tl->entity_id, sizeof(tl->entity_id), "%s", eid);
-                    snprintf(tl->domain, sizeof(tl->domain), "%s", domains[d]);
-                    sanitize_ascii(eid + dl + 1, tl->label, sizeof(tl->label));
-                    if (!tl->label[0])
-                        snprintf(tl->label, sizeof(tl->label), "%s %d",
-                                 d == 0 ? "LIGHT" : "SWITCH", st->tile_count);
+                    snprintf(tl->domain, sizeof(tl->domain), "light");
+                    extract_label(ent_buf, eid + 6, tl->label, sizeof(tl->label), "灯光");
                     tl->is_on = (strcmp(raw_st, "on") == 0) ? 1 : 0;
+                    if (st->tile_count < RSD_MAX_TILES)
+                        st->tiles[st->tile_count++] = *tl;
                 }
             }
             p += 11;
         }
     }
 
-    /* 4. climate.* 空调 */
-    const char *cblk = find_entity_block(body, "climate", 0);
-    if (cblk) {
-        slice_entity(cblk, ent_buf, sizeof(ent_buf));
-        extract_eid(ent_buf + 11, st->climate.entity_id, sizeof(st->climate.entity_id));
-        s1e_json_get_string(ent_buf, "state", st->climate.hvac_mode, sizeof(st->climate.hvac_mode));
-        sanitize_ascii(st->climate.entity_id + 8, st->climate.label, sizeof(st->climate.label));
-        if (!st->climate.label[0]) snprintf(st->climate.label, sizeof(st->climate.label), "CLIMATE");
-        int tt = s1e_json_get_int(ent_buf, "temperature", 24);
-        int ct = s1e_json_get_int(ent_buf, "current_temperature", tt);
-        st->climate.target_temp = (tt >= 16 && tt <= 32) ? tt : 24;
-        st->climate.current_temp = (ct > -50 && ct < 80) ? ct : st->climate.target_temp;
-        st->climate.valid = 1;
+    /* 4. climate.* 空调与地暖自动分流（各最多 6 台） */
+    st->climate_count = 0;
+    st->floor_heat_count = 0;
+    st->climate.valid = 0;
+    {
+        const char *p = body;
+        while ((p = strstr(p, "\"entity_id\"")) != NULL) {
+            char eid[64];
+            if (extract_eid(p + 11, eid, sizeof(eid)) == 0 &&
+                strncmp(eid, "climate.", 8) == 0) {
+                slice_entity(p, ent_buf, sizeof(ent_buf));
+                char lbl[48] = "";
+                extract_label(ent_buf, eid + 8, lbl, sizeof(lbl), "空调");
+                int is_fh = str_contains_ci(eid, "floor") || str_contains_ci(eid, "di_nuan") ||
+                            str_contains_ci(eid, "underfloor") || str_contains_ci(eid, "nuan") ||
+                            strstr(lbl, "地暖") != NULL || strstr(lbl, "采暖") != NULL ||
+                            strstr(lbl, "暖气") != NULL;
+                rsd_climate *dst = NULL;
+                if (is_fh && st->floor_heat_count < RSD_MAX_CLIMATES)
+                    dst = &st->floor_heats[st->floor_heat_count++];
+                else if (!is_fh && st->climate_count < RSD_MAX_CLIMATES)
+                    dst = &st->climates[st->climate_count++];
+                if (dst) {
+                    snprintf(dst->entity_id, sizeof(dst->entity_id), "%s", eid);
+                    snprintf(dst->label, sizeof(dst->label), "%s", lbl);
+                    s1e_json_get_string(ent_buf, "state", dst->hvac_mode, sizeof(dst->hvac_mode));
+                    int tt = s1e_json_get_int(ent_buf, "temperature", 24);
+                    int ct = s1e_json_get_int(ent_buf, "current_temperature", tt);
+                    dst->target_temp = (tt >= 10 && tt <= 35) ? tt : 24;
+                    dst->current_temp = (ct > -50 && ct < 80) ? ct : dst->target_temp;
+                    dst->valid = 1;
+                }
+            }
+            p += 11;
+        }
+        if (st->climate_idx >= st->climate_count) st->climate_idx = 0;
+        if (st->floor_heat_idx >= st->floor_heat_count) st->floor_heat_idx = 0;
+        if (st->climate_count > 0) st->climate = st->climates[st->climate_idx];
     }
 
-    /* 5. cover.* 窗帘（最多 4 个） */
+    /* 5. cover.* 窗帘（最多 6 个） */
     st->cover_count = 0;
     {
         const char *p = body;
@@ -577,8 +725,7 @@ void rsd_state_poll_ha_cb(rsd_state *st, void (*on_states)(const char *json, voi
                 slice_entity(p, ent_buf, sizeof(ent_buf));
                 rsd_cover *cv = &st->covers[st->cover_count++];
                 snprintf(cv->entity_id, sizeof(cv->entity_id), "%s", eid);
-                sanitize_ascii(eid + 6, cv->label, sizeof(cv->label));
-                if (!cv->label[0]) snprintf(cv->label, sizeof(cv->label), "CURTAIN %d", st->cover_count);
+                extract_label(ent_buf, eid + 6, cv->label, sizeof(cv->label), "窗帘");
                 s1e_json_get_string(ent_buf, "state", cv->state, sizeof(cv->state));
                 int pos = s1e_json_get_int(ent_buf, "current_position", -1);
                 if (pos < 0) pos = (strcmp(cv->state, "open") == 0) ? 100 : 0;
@@ -589,19 +736,24 @@ void rsd_state_poll_ha_cb(rsd_state *st, void (*on_states)(const char *json, voi
         if (st->cover_idx >= st->cover_count) st->cover_idx = 0;
     }
 
-    /* 6. fan.* 风扇（最多 8 个） */
+    /* 6. fan.* 净化器 / 新风 / 风扇（优先收录净化/新风，最多 8 个） */
     st->fan_count = 0;
-    {
+    for (int pass = 0; pass < 2 && st->fan_count < RSD_MAX_FANS; pass++) {
         const char *p = body;
         while ((p = strstr(p, "\"entity_id\"")) != NULL && st->fan_count < RSD_MAX_FANS) {
             char eid[64], raw_st[24] = "";
             if (extract_eid(p + 11, eid, sizeof(eid)) == 0 &&
                 strncmp(eid, "fan.", 4) == 0) {
                 slice_entity(p, ent_buf, sizeof(ent_buf));
+                char lbl[48] = "";
+                extract_label(ent_buf, eid + 4, lbl, sizeof(lbl), "风扇");
+                int is_pur = str_contains_ci(eid, "purifier") || str_contains_ci(eid, "air_fresh") ||
+                             strstr(lbl, "净化") != NULL || strstr(lbl, "新风") != NULL;
+                if ((pass == 0 && !is_pur) || (pass == 1 && is_pur)) { p += 11; continue; }
                 rsd_fan *fn = &st->fans[st->fan_count++];
                 snprintf(fn->entity_id, sizeof(fn->entity_id), "%s", eid);
-                sanitize_ascii(eid + 4, fn->label, sizeof(fn->label));
-                if (!fn->label[0]) snprintf(fn->label, sizeof(fn->label), "FAN %d", st->fan_count);
+                snprintf(fn->label, sizeof(fn->label), "%s", lbl);
+                fn->is_purifier = is_pur;
                 s1e_json_get_string(ent_buf, "state", raw_st, sizeof(raw_st));
                 fn->is_on = (strcmp(raw_st, "on") == 0) ? 1 : 0;
                 int pct = s1e_json_get_int(ent_buf, "percentage", fn->is_on ? 50 : 0);
@@ -616,26 +768,58 @@ void rsd_state_poll_ha_cb(rsd_state *st, void (*on_states)(const char *json, voi
         if (st->fan_idx >= st->fan_count) st->fan_idx = 0;
     }
 
-    /* 7. humidifier.* 除湿/加湿器 */
-    const char *hblk = find_entity_block(body, "humidifier", 0);
-    if (hblk) {
-        slice_entity(hblk, ent_buf, sizeof(ent_buf));
-        char raw_st[24] = "", raw_m[32] = "";
-        extract_eid(ent_buf + 11, st->hum.entity_id, sizeof(st->hum.entity_id));
-        sanitize_ascii(st->hum.entity_id + 11, st->hum.label, sizeof(st->hum.label));
-        if (!st->hum.label[0]) snprintf(st->hum.label, sizeof(st->hum.label), "DEHUMIDIFIER");
-        s1e_json_get_string(ent_buf, "state", raw_st, sizeof(raw_st));
-        st->hum.is_on = (strcmp(raw_st, "on") == 0) ? 1 : 0;
-        int th = s1e_json_get_int(ent_buf, "humidity", 50);
-        int ch = s1e_json_get_int(ent_buf, "current_humidity", -1);
-        st->hum.target_hum = (th >= 20 && th <= 90) ? th : 50;
-        st->hum.current_hum = (ch >= 0 && ch <= 100) ? ch : -1;
-        if (s1e_json_get_string(ent_buf, "mode", raw_m, sizeof(raw_m)) == 0 && raw_m[0])
-            sanitize_ascii(raw_m, st->hum.mode, sizeof(st->hum.mode));
-        st->hum.valid = 1;
+    /* 7. humidifier.* 除湿 / 加湿器（最多 6 台） */
+    st->hum_count = 0;
+    st->hum.valid = 0;
+    {
+        const char *p = body;
+        while ((p = strstr(p, "\"entity_id\"")) != NULL && st->hum_count < RSD_MAX_HUMS) {
+            char eid[64], raw_st[24] = "", raw_m[32] = "";
+            if (extract_eid(p + 11, eid, sizeof(eid)) == 0 &&
+                strncmp(eid, "humidifier.", 11) == 0) {
+                slice_entity(p, ent_buf, sizeof(ent_buf));
+                rsd_humidifier *hm = &st->hums[st->hum_count++];
+                snprintf(hm->entity_id, sizeof(hm->entity_id), "%s", eid);
+                extract_label(ent_buf, eid + 11, hm->label, sizeof(hm->label), "除湿机");
+                s1e_json_get_string(ent_buf, "state", raw_st, sizeof(raw_st));
+                hm->is_on = (strcmp(raw_st, "on") == 0) ? 1 : 0;
+                int th = s1e_json_get_int(ent_buf, "humidity", 50);
+                int ch = s1e_json_get_int(ent_buf, "current_humidity", -1);
+                hm->target_hum = (th >= 20 && th <= 90) ? th : 50;
+                hm->current_hum = (ch >= 0 && ch <= 100) ? ch : -1;
+                if (s1e_json_get_string(ent_buf, "mode", raw_m, sizeof(raw_m)) == 0 && raw_m[0])
+                    sanitize_ascii(raw_m, hm->mode, sizeof(hm->mode));
+                hm->valid = 1;
+            }
+            p += 11;
+        }
+        if (st->hum_idx >= st->hum_count) st->hum_idx = 0;
+        if (st->hum_count > 0) st->hum = st->hums[st->hum_idx];
     }
 
-    /* 8. scene.* / script.* 场景（最多 4 个） */
+    /* 8. vacuum.* 扫地机器人（最多 4 台） */
+    st->vacuum_count = 0;
+    {
+        const char *p = body;
+        while ((p = strstr(p, "\"entity_id\"")) != NULL && st->vacuum_count < RSD_MAX_VACUUMS) {
+            char eid[64];
+            if (extract_eid(p + 11, eid, sizeof(eid)) == 0 &&
+                strncmp(eid, "vacuum.", 7) == 0) {
+                slice_entity(p, ent_buf, sizeof(ent_buf));
+                rsd_vacuum *vc = &st->vacuums[st->vacuum_count++];
+                snprintf(vc->entity_id, sizeof(vc->entity_id), "%s", eid);
+                extract_label(ent_buf, eid + 7, vc->label, sizeof(vc->label), "扫地机");
+                s1e_json_get_string(ent_buf, "state", vc->state, sizeof(vc->state));
+                int bat = s1e_json_get_int(ent_buf, "battery_level", -1);
+                if (bat < 0) bat = s1e_json_get_int(ent_buf, "battery", -1);
+                vc->battery = (bat >= 0 && bat <= 100) ? bat : -1;
+            }
+            p += 11;
+        }
+        if (st->vacuum_idx >= st->vacuum_count) st->vacuum_idx = 0;
+    }
+
+    /* 9. scene.* / script.* 场景（最多 12 个） */
     st->scene_count = 0;
     const char *sdoms[2] = { "scene", "script" };
     for (int d = 0; d < 2 && st->scene_count < RSD_MAX_SCENES; d++) {
@@ -645,11 +829,12 @@ void rsd_state_poll_ha_cb(rsd_state *st, void (*on_states)(const char *json, voi
             char eid[64];
             if (extract_eid(p + 11, eid, sizeof(eid)) == 0 &&
                 strncmp(eid, sdoms[d], dl) == 0 && eid[dl] == '.') {
+                slice_entity(p, ent_buf, sizeof(ent_buf));
                 rsd_ha_tile *sc = &st->scenes[st->scene_count++];
+                memset(sc, 0, sizeof(*sc));
                 snprintf(sc->entity_id, sizeof(sc->entity_id), "%s", eid);
                 snprintf(sc->domain, sizeof(sc->domain), "%s", sdoms[d]);
-                sanitize_ascii(eid + dl + 1, sc->label, sizeof(sc->label));
-                if (!sc->label[0]) snprintf(sc->label, sizeof(sc->label), "SCENE %d", st->scene_count);
+                extract_label(ent_buf, eid + dl + 1, sc->label, sizeof(sc->label), "场景");
                 sc->is_on = 0;
             }
             p += 11;
