@@ -75,10 +75,10 @@ static void render_grid(rsd_canvas *cv, const struct tm *t,
                    st->ha_host[0] ? "在线刷新" : "未配置",
                    "HA", p->accent, p);
 
-    /* 4: 默认主表盘 */
+    /* 4: 待机风格模板（5 种可选：世界地图/自定义照片/数字时钟/方形表盘/时钟日历） */
     {
-        const char *vn = ctx->view_name_fn ? ctx->view_name_fn(default_view) : "世界时钟";
-        draw_grid_tile(cv, 4, "默认首页", vn, "屏", p->accent, p);
+        const char *vn = ctx->view_name_fn ? ctx->view_name_fn(default_view) : "世界地图";
+        draw_grid_tile(cv, 4, "待机风格", vn, "屏", p->accent, p);
     }
 
     /* 5: 夜间红模式 */

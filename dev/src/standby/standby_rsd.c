@@ -20,6 +20,8 @@
 #include "rsd_data.h"
 #include "rsd_gfx.h"
 #include "rsd_ha_views.h"
+#include "rsd_layout.h"
+#include "rsd_photo.h"
 #include "rsd_settings.h"
 #include "rsd_worldmap.h"
 
@@ -45,23 +47,33 @@
 #define M_PI 3.14159265358979323846
 #endif
 
+/* 5 种可设置的待机画面模板（存在 pr.default_view 中） */
 enum {
-    VIEW_DIGITAL  = 0,
-    VIEW_ANALOGUE = 1,
-    VIEW_WORLD    = 2,
-    VIEW_WIDGETS  = 3,
-    VIEW_TILES    = 4,
-    VIEW_CLIMATE  = 5,
-    VIEW_COVER    = 6,
-    VIEW_FAN      = 7,
-    VIEW_HUM      = 8,
-    VIEW_SCENES   = 9,
-    VIEW_MEDIA    = 10,
-    VIEW_CONTROLS = 11,
-    VIEW_SETTINGS = 12,
-    VIEW_MAIN_CNT = 11,  /* 上下循环的主视图数量（0..10），11=控制中心，12=设置页 */
-    VIEW_COUNT    = 13
+    TPL_WORLD    = 0,  /* 世界地图 + 实时晨昏线 */
+    TPL_PHOTO    = 1,  /* 自定义照片 + 悬浮时钟 */
+    TPL_DIGITAL  = 2,  /* 超大数字时钟 */
+    TPL_ANALOGUE = 3,  /* 方形圆角指针表盘 */
+    TPL_CALENDAR = 4,  /* 时钟日历双栏卡片 */
+    TPL_COUNT    = 5
 };
+
+/*
+ * 动态页面索引体系：
+ *   page == 0                     -> 待机画面（按 pr.default_view 选 5 种模板之一）
+ *   page == 1 .. ly.screen_count  -> 可视化排版编辑器保存的 layout_p0.json 各屏（热更新）
+ *   page == base .. base + 5      -> 6 个 StandByRSD HA 专精控制页（空调/窗帘/风扇/除湿/场景/媒体）
+ *   特殊覆盖页：PAGE_CONTROLS = 100, PAGE_SETTINGS = 101
+ */
+#define PAGE_STANDBY  0
+#define PAGE_CONTROLS 100
+#define PAGE_SETTINGS 101
+#define HA_EXTRA_CNT  6
+
+static int total_main_pages(const rsd_layout *ly)
+{
+    int n = (ly && ly->screen_count > 0) ? ly->screen_count : 1;
+    return 1 + n + HA_EXTRA_CNT;
+}
 
 #define RSD_CFG_PATH "/data/scripts/dev/standby_config.json"
 
@@ -79,7 +91,7 @@ static void prefs_load(rsd_prefs *pr)
     FILE *f;
     size_t n;
 
-    pr->default_view = VIEW_WORLD;
+    pr->default_view = TPL_WORLD;
     pr->idle_sec = 45;
     pr->theme = 2; /* THEME_AUTO */
     pr->beep_on = 1;
@@ -104,7 +116,7 @@ static void prefs_load(rsd_prefs *pr)
         if ((p = strstr(buf, "\"world_city\"")) && (p = strchr(p, ':')))
             pr->world_city = atoi(p + 1);
     }
-    if (pr->default_view < 0 || pr->default_view >= VIEW_MAIN_CNT) pr->default_view = VIEW_WORLD;
+    if (pr->default_view < 0 || pr->default_view >= TPL_COUNT) pr->default_view = TPL_WORLD;
     if (pr->idle_sec < 10 || pr->idle_sec > 300) pr->idle_sec = 45;
     if (pr->theme < 0 || pr->theme > 2) pr->theme = 2;
     pr->beep_on = pr->beep_on ? 1 : 0;
@@ -160,6 +172,12 @@ static const rsd_palette PAL_RED = {
 };
 
 static uint8_t g_canvas_buf[RSD_W * RSD_H * 3];
+static void on_ha_states_cb(const char *json, void *ud)
+{
+    rsd_layout *ly = (rsd_layout *)ud;
+    if (ly) rsd_layout_sync_ha_states(ly, json);
+}
+
 #ifdef __linux__
 static uint8_t g_prev_buf[RSD_W * RSD_H * 3];
 static uint8_t g_next_buf[RSD_W * RSD_H * 3];
@@ -173,6 +191,7 @@ static int g_grabbed = 0;
 /* 后台异步采集线程共享状态（主循环 30 FPS 绝不阻塞在 HTTP/ubus 上） */
 static pthread_mutex_t g_st_mtx = PTHREAD_MUTEX_INITIALIZER;
 static rsd_state g_shared_st;
+static rsd_layout g_shared_ly;
 static volatile int g_poll_now = 1;
 static volatile int g_data_ver = 0;
 
@@ -186,24 +205,42 @@ static void *bg_poller_thread(void *arg)
         clock_gettime(CLOCK_MONOTONIC, &ts);
         long now = ts.tv_sec * 1000L + ts.tv_nsec / 1000000L;
 
+        /* 每秒检查 layout_p0.json 与自定义待机照片是否有更新（热重载） */
+        if (!use_demo) {
+            rsd_layout ly_tmp;
+            pthread_mutex_lock(&g_st_mtx);
+            ly_tmp = g_shared_ly;
+            pthread_mutex_unlock(&g_st_mtx);
+            if (rsd_layout_reload_if_changed(&ly_tmp, NULL)) {
+                pthread_mutex_lock(&g_st_mtx);
+                g_shared_ly = ly_tmp;
+                g_data_ver++;
+                g_poll_now = 1;
+                pthread_mutex_unlock(&g_st_mtx);
+            }
+            rsd_photo_check_reload();
+        }
+
         if (!use_demo && (g_poll_now || now - last_poll >= 15000L)) {
             rsd_state tmp;
+            rsd_layout ly_tmp;
             g_poll_now = 0;
             last_poll = now;
 
             pthread_mutex_lock(&g_st_mtx);
             tmp = g_shared_st;
+            ly_tmp = g_shared_ly;
             pthread_mutex_unlock(&g_st_mtx);
 
             rsd_state_poll_local(&tmp);
-            rsd_state_poll_ha(&tmp);
+            rsd_state_poll_ha_cb(&tmp, on_ha_states_cb, &ly_tmp);
 
             pthread_mutex_lock(&g_st_mtx);
-            /* 保留用户在 UI 上刚切换的 cover_idx / fan_idx / scene_flash_idx */
             tmp.cover_idx = g_shared_st.cover_idx;
             tmp.fan_idx = g_shared_st.fan_idx;
             tmp.scene_flash_idx = g_shared_st.scene_flash_idx;
             g_shared_st = tmp;
+            g_shared_ly = ly_tmp;
             g_data_ver++;
             pthread_mutex_unlock(&g_st_mtx);
         }
@@ -351,15 +388,16 @@ static const rsd_palette *pick_palette(int theme_mode, const struct tm *tm_now)
     return &PAL_CLASSIC;
 }
 
-static void draw_view_dots(rsd_canvas *cv, int active_view, const rsd_palette *p)
+static void draw_view_dots(rsd_canvas *cv, int active_idx, int total, const rsd_palette *p)
 {
-    if (active_view >= VIEW_MAIN_CNT) return;
+    if (active_idx < 0 || active_idx >= total || total <= 1) return;
+    if (total > 12) total = 12;
     float cx = 470.0f;
     float step = 12.0f;
-    float y0 = 240.0f - ((float)(VIEW_MAIN_CNT - 1) * step) * 0.5f;
-    for (int i = 0; i < VIEW_MAIN_CNT; i++) {
+    float y0 = 240.0f - ((float)(total - 1) * step) * 0.5f;
+    for (int i = 0; i < total; i++) {
         float cy = y0 + (float)i * step;
-        if (i == active_view)
+        if (i == active_idx)
             gfx_fill_circle(cv, cx, cy, 3.3f, p->accent, 235);
         else
             gfx_fill_circle(cv, cx, cy, 1.9f, p->muted, 150);
@@ -421,8 +459,6 @@ static void render_digital(rsd_canvas *cv, const struct tm *t,
                  t->tm_hour, t->tm_min, t->tm_sec);
     }
     gfx_draw_text_center(cv, 240, 399, pill, 2, p->secondary, 245);
-
-    draw_view_dots(cv, VIEW_DIGITAL, p);
 }
 
 /* ======================== View 1: Rectangular Analogue ======================== */
@@ -509,8 +545,6 @@ static void render_analogue(rsd_canvas *cv, const struct tm *t, float sub_sec,
                 2.0f, p->alert, 255);
     gfx_fill_circle(cv, 240.0f, 240.0f, 9.5f, p->alert, 255);
     gfx_fill_circle(cv, 240.0f, 240.0f, 4.0f, p->bg, 255);
-
-    draw_view_dots(cv, VIEW_ANALOGUE, p);
 }
 
 /* ======================== View 2: Dual-Column Widgets ======================== */
@@ -611,8 +645,6 @@ static void render_widgets(rsd_canvas *cv, const struct tm *t, float sub_sec,
                                  lbl, 2, on ? p->bg : p->secondary, 255);
         }
     }
-
-    draw_view_dots(cv, VIEW_WIDGETS, p);
 }
 
 /* ======================== View 3: Media Player (可触控) ======================== */
@@ -673,8 +705,6 @@ static void render_media(rsd_canvas *cv, const struct tm *t, float anim_t,
         gfx_stroke_rrect(cv, 320.0f, by, 96.0f, bh, 24.0f, 1.5f, p->border, 210);
         gfx_draw_text_center(cv, 368, 378, "下一曲", 2, p->primary, 235);
     }
-
-    draw_view_dots(cv, VIEW_MEDIA, p);
 }
 
 /* ======================== View 4: HA Smart Tiles (2x2 可点击) ======================== */
@@ -725,8 +755,6 @@ static void render_tiles(rsd_canvas *cv, const struct tm *t,
                                  "暂无设备", 2, p->muted, 180);
         }
     }
-
-    draw_view_dots(cv, VIEW_TILES, p);
 }
 
 /* ======================== View 5: World Clock (点阵世界地图 + 晨昏线) ======================== */
@@ -822,8 +850,6 @@ static void render_world(rsd_canvas *cv, time_t now_utc,
         snprintf(hm, sizeof(hm), "%02d:%02d", city_tm.tm_hour, city_tm.tm_min);
         gfx_draw_big_string(cv, hm, 214.0f, 340.0f, 68.0f, 108.0f, 11.0f, 14.0f, p->primary);
     }
-
-    draw_view_dots(cv, VIEW_WORLD, p);
 }
 
 /* ======================== View 6: StandByRSD 控制中心与兜底设置 ======================== */
@@ -889,47 +915,70 @@ static void render_controls(rsd_canvas *cv, const struct tm *t,
 
 /* ======================== View 6: StandByRSD 设置页 ======================== */
 
-static const char *view_short_name(int v)
+static const char *tpl_name(int tpl)
 {
-    switch (v) {
-    case VIEW_DIGITAL:  return "数字时钟";
-    case VIEW_ANALOGUE: return "方形表盘";
-    case VIEW_WORLD:    return "世界时钟";
-    case VIEW_WIDGETS:  return "双栏卡片";
-    case VIEW_TILES:    return "灯光开关";
-    case VIEW_CLIMATE:  return "空调温控";
-    case VIEW_COVER:    return "智能窗帘";
-    case VIEW_FAN:      return "智能风扇";
-    case VIEW_HUM:      return "除湿加湿";
-    case VIEW_SCENES:   return "智能场景";
-    case VIEW_MEDIA:    return "媒体播放";
-    default:            return "世界时钟";
+    switch (tpl) {
+    case TPL_WORLD:    return "世界地图";
+    case TPL_PHOTO:    return "自定义照片";
+    case TPL_DIGITAL:  return "数字时钟";
+    case TPL_ANALOGUE: return "方形表盘";
+    case TPL_CALENDAR: return "时钟日历";
+    default:           return "世界地图";
     }
 }
 
-static void render_frame(rsd_canvas *cv, int view, const rsd_prefs *pr,
-                         const rsd_set_ctx *sctx, int reboot_armed,
-                         time_t now_utc, const struct tm *t,
+static void render_frame(rsd_canvas *cv, int page, const rsd_prefs *pr,
+                         const rsd_set_ctx *sctx, const rsd_layout *ly,
+                         int reboot_armed, time_t now_utc, const struct tm *t,
                          float sub_sec, float anim_t, const rsd_state *st)
 {
     const rsd_palette *p = pick_palette(pr->theme, t);
-    switch (view % VIEW_COUNT) {
-    case VIEW_ANALOGUE: render_analogue(cv, t, sub_sec, st, p);                break;
-    case VIEW_WORLD:    render_world(cv, now_utc, pr, p);                      break;
-    case VIEW_WIDGETS:  render_widgets(cv, t, sub_sec, st, p);                 break;
-    case VIEW_TILES:    render_tiles(cv, t, st, p);                            break;
-    case VIEW_CLIMATE:  rsd_render_climate(cv, t, st, p);    draw_view_dots(cv, VIEW_CLIMATE, p); break;
-    case VIEW_COVER:    rsd_render_cover(cv, t, st, p);      draw_view_dots(cv, VIEW_COVER, p);   break;
-    case VIEW_FAN:      rsd_render_fan(cv, t, anim_t, st, p); draw_view_dots(cv, VIEW_FAN, p);    break;
-    case VIEW_HUM:      rsd_render_humidifier(cv, t, st, p); draw_view_dots(cv, VIEW_HUM, p);     break;
-    case VIEW_SCENES:   rsd_render_scenes(cv, t, st, p);     draw_view_dots(cv, VIEW_SCENES, p);  break;
-    case VIEW_MEDIA:    render_media(cv, t, anim_t, st, p);                    break;
-    case VIEW_CONTROLS: render_controls(cv, t, st, pr->theme, reboot_armed, p); break;
-    case VIEW_SETTINGS:
-        rsd_render_settings_suite(cv, t, st, sctx, pr->default_view, pr->theme, pr->beep_on, p);
-        break;
-    default:            render_digital(cv, t, st, p);                          break;
+    int is_red = (p == &PAL_RED);
+    int total = total_main_pages(ly);
+    int lay_n = (ly && ly->screen_count > 0) ? ly->screen_count : 1;
+
+    if (page == PAGE_CONTROLS) {
+        render_controls(cv, t, st, pr->theme, reboot_armed, p);
+        return;
     }
+    if (page == PAGE_SETTINGS) {
+        rsd_render_settings_suite(cv, t, st, sctx, pr->default_view, pr->theme, pr->beep_on, p);
+        return;
+    }
+    if (page == PAGE_STANDBY) {
+        switch (pr->default_view % TPL_COUNT) {
+        case TPL_PHOTO:    rsd_render_photo_standby(cv, t, st, is_red, p); break;
+        case TPL_DIGITAL:  render_digital(cv, t, st, p);                   break;
+        case TPL_ANALOGUE: render_analogue(cv, t, sub_sec, st, p);         break;
+        case TPL_CALENDAR: render_widgets(cv, t, sub_sec, st, p);          break;
+        default:           render_world(cv, now_utc, pr, p);               break;
+        }
+        draw_view_dots(cv, 0, total, p);
+        return;
+    }
+
+    /* 1 .. lay_n: 可视化排版编辑器 (layout_p0.json) 的各屏 */
+    if (page >= 1 && page <= lay_n) {
+        if (ly && ly->screen_count > 0)
+            rsd_render_layout_screen(cv, ly, page - 1, t, st, p);
+        else
+            render_widgets(cv, t, sub_sec, st, p);
+        draw_view_dots(cv, page, total, p);
+        return;
+    }
+
+    /* lay_n + 1 .. lay_n + 6: StandByRSD 专精 HA 域控制页 */
+    int extra = page - lay_n - 1;
+    switch (extra) {
+    case 0: rsd_render_climate(cv, t, st, p);        break;
+    case 1: rsd_render_cover(cv, t, st, p);          break;
+    case 2: rsd_render_fan(cv, t, anim_t, st, p);    break;
+    case 3: rsd_render_humidifier(cv, t, st, p);     break;
+    case 4: rsd_render_scenes(cv, t, st, p);         break;
+    case 5: render_media(cv, t, anim_t, st, p);      break;
+    default: render_tiles(cv, t, st, p);             break;
+    }
+    draw_view_dots(cv, page, total, p);
 }
 
 /* ======================== 触摸输入与点击命中判定 ======================== */
@@ -1033,11 +1082,22 @@ static int input_poll(rsd_input *in, int active)
     return action;
 }
 
-/* 处理各视图上的卡片点击，返回: 0=无, 1=息屏, 2=重绘, 3=打开设置页, 4=返回控制中心, 5=刷新HA */
-static int handle_tap(int view, int x, int y, rsd_state *st, rsd_prefs *pr,
-                      rsd_set_ctx *sctx, int *reboot_armed)
+/* 处理各视图上的卡片点击，返回: 0=无, 1=息屏, 2=重绘, 3=打开设置页, 4=返回控制中心, 5=刷新HA, 6=进第1控制页 */
+static int handle_tap(int page, int x, int y, rsd_state *st, rsd_prefs *pr,
+                      rsd_set_ctx *sctx, rsd_layout *ly, int *reboot_armed)
 {
-    if (view == VIEW_WIDGETS) {
+    int lay_n = (ly && ly->screen_count > 0) ? ly->screen_count : 1;
+
+    if (page == PAGE_STANDBY) {
+        /* 任意待机模板下轻触屏幕：直接滑入第一控制页（layout_p0.json 第 1 屏，含 3 路实体开关） */
+        if (pr->beep_on) rsd_beep();
+        return 6;
+    }
+
+    if (page >= 1 && page <= lay_n) {
+        if (ly && ly->screen_count > 0)
+            return rsd_tap_layout_screen(x, y, ly, page - 1, st, pr->beep_on);
+        /* 兜底双栏 Widgets 的 3 路继电器点击 */
         if (y >= 376 && y <= 448 && x >= 258 && x <= 452) {
             for (int i = 0; i < 3; i++) {
                 int rx = 268 + i * 60;
@@ -1051,52 +1111,10 @@ static int handle_tap(int view, int x, int y, rsd_state *st, rsd_prefs *pr,
                 }
             }
         }
-    } else if (view == VIEW_MEDIA) {
-        if (y >= 344 && y <= 432 && st->media_entity[0]) {
-            if (x >= 60 && x <= 164) {
-                rsd_ha_call_service("media_player", "media_previous_track", st->media_entity);
-                if (pr->beep_on) rsd_beep();
-                return 2;
-            } else if (x >= 174 && x <= 306) {
-                rsd_ha_call_service("media_player", "media_play_pause", st->media_entity);
-                snprintf(st->media_state, sizeof(st->media_state),
-                         strcmp(st->media_state, "playing") == 0 ? "paused" : "playing");
-                if (pr->beep_on) rsd_beep();
-                return 2;
-            } else if (x >= 316 && x <= 420) {
-                rsd_ha_call_service("media_player", "media_next_track", st->media_entity);
-                if (pr->beep_on) rsd_beep();
-                return 2;
-            }
-        }
-    } else if (view == VIEW_TILES) {
-        int xs[2] = { 20, 248 }, ys[2] = { 64, 268 };
-        for (int i = 0; i < st->tile_count && i < 4; i++) {
-            int tx = xs[i % 2], ty = ys[i / 2];
-            if (x >= tx && x <= tx + 212 && y >= ty && y <= ty + 188) {
-                rsd_ha_tile *tl = &st->tiles[i];
-                if (rsd_ha_call_service(tl->domain, "toggle", tl->entity_id) == 0) {
-                    tl->is_on = !tl->is_on;
-                    if (pr->beep_on) rsd_beep();
-                    return 2;
-                }
-            }
-        }
-    } else if (view == VIEW_CLIMATE) {
-        return rsd_tap_climate(x, y, st, pr->beep_on);
-    } else if (view == VIEW_COVER) {
-        return rsd_tap_cover(x, y, st, pr->beep_on);
-    } else if (view == VIEW_FAN) {
-        return rsd_tap_fan(x, y, st, pr->beep_on);
-    } else if (view == VIEW_HUM) {
-        return rsd_tap_humidifier(x, y, st, pr->beep_on);
-    } else if (view == VIEW_SCENES) {
-        return rsd_tap_scenes(x, y, st, pr->beep_on);
-    } else if (view == VIEW_WORLD) {
-        /* 待机世界地图页轻触任意位置：直接进入第一控制页（带 3 路实体开关的双栏页） */
-        if (pr->beep_on) rsd_beep();
-        return 6;
-    } else if (view == VIEW_CONTROLS) {
+        return 0;
+    }
+
+    if (page == PAGE_CONTROLS) {
         if (y >= 88 && y <= 168 && x >= 30 && x <= 450) {
             int pct = (x - 46) * 100 / 388;
             if (pct < 5) pct = 5;
@@ -1134,15 +1152,48 @@ static int handle_tap(int view, int x, int y, rsd_state *st, rsd_prefs *pr,
         if (x >= 324 && x <= 460 && y >= 348 && y <= 452) {
             *reboot_armed = 0;
             if (pr->beep_on) rsd_beep();
-            return 3; /* 打开 StandByRSD 设置页 */
+            return 3;
         }
         *reboot_armed = 0;
-    } else if (view == VIEW_SETTINGS) {
+        return 0;
+    }
+
+    if (page == PAGE_SETTINGS) {
         int r = rsd_tap_settings_suite(x, y, st, sctx, &pr->default_view, &pr->theme, &pr->beep_on);
         if (r == 2) prefs_save(pr);
         return r;
     }
-    return 0;
+
+    /* HA 专精控制页 */
+    int extra = page - lay_n - 1;
+    switch (extra) {
+    case 0: return rsd_tap_climate(x, y, st, pr->beep_on);
+    case 1: return rsd_tap_cover(x, y, st, pr->beep_on);
+    case 2: return rsd_tap_fan(x, y, st, pr->beep_on);
+    case 3: return rsd_tap_humidifier(x, y, st, pr->beep_on);
+    case 4: return rsd_tap_scenes(x, y, st, pr->beep_on);
+    case 5: /* Media */
+        if (y >= 344 && y <= 432 && st->media_entity[0]) {
+            if (x >= 60 && x <= 164) {
+                rsd_ha_call_service("media_player", "media_previous_track", st->media_entity);
+                if (pr->beep_on) rsd_beep();
+                return 2;
+            } else if (x >= 174 && x <= 306) {
+                rsd_ha_call_service("media_player", "media_play_pause", st->media_entity);
+                snprintf(st->media_state, sizeof(st->media_state),
+                         strcmp(st->media_state, "playing") == 0 ? "paused" : "playing");
+                if (pr->beep_on) rsd_beep();
+                return 2;
+            } else if (x >= 316 && x <= 420) {
+                rsd_ha_call_service("media_player", "media_next_track", st->media_entity);
+                if (pr->beep_on) rsd_beep();
+                return 2;
+            }
+        }
+        return 0;
+    default:
+        return 0;
+    }
 }
 #endif
 
@@ -1171,12 +1222,19 @@ int main(int argc, char **argv)
 
     rsd_set_ctx sctx;
     memset(&sctx, 0, sizeof(sctx));
-    sctx.main_view_cnt = VIEW_MAIN_CNT;
-    sctx.view_name_fn = view_short_name;
+    sctx.main_view_cnt = TPL_COUNT;
+    sctx.view_name_fn = tpl_name;
+
+    const char *layout_arg = NULL;
+    int tpl_arg = -1;
 
     for (int i = 1; i < argc; i++) {
         if (!strcmp(argv[i], "--sub") && i + 1 < argc)
             sctx.subpage = atoi(argv[++i]);
+        else if (!strcmp(argv[i], "--tpl") && i + 1 < argc)
+            tpl_arg = atoi(argv[++i]);
+        else if (!strcmp(argv[i], "--layout") && i + 1 < argc)
+            layout_arg = argv[++i];
         else if (!strcmp(argv[i], "--idle") && i + 1 < argc)
             pr.idle_sec = atoi(argv[++i]);
         else if (!strcmp(argv[i], "--start-active"))
@@ -1199,12 +1257,18 @@ int main(int argc, char **argv)
             return 1;
         }
     }
-    if (view < 0 || view >= VIEW_COUNT) view = pr.default_view;
+    if (tpl_arg >= 0 && tpl_arg < TPL_COUNT) pr.default_view = tpl_arg;
+    if (view < 0) view = PAGE_STANDBY;
     if (pr.idle_sec < 5) pr.idle_sec = 5;
     (void)start_active;
 
     rsd_canvas cv;
     gfx_init(&cv, g_canvas_buf, RSD_W, RSD_H);
+
+    rsd_layout ly;
+    memset(&ly, 0, sizeof(ly));
+    rsd_layout_reload_if_changed(&ly, layout_arg);
+    rsd_photo_check_reload();
 
     rsd_state st;
     if (use_demo) {
@@ -1212,14 +1276,14 @@ int main(int argc, char **argv)
     } else {
         rsd_state_init(&st);
         rsd_state_poll_local(&st);
-        rsd_state_poll_ha(&st);
+        rsd_state_poll_ha_cb(&st, on_ha_states_cb, &ly);
     }
 
     if (preview_path) {
         time_t now = time(NULL);
         struct tm tm_now;
         localtime_r(&now, &tm_now);
-        render_frame(&cv, view, &pr, &sctx, 0, now, &tm_now, 0.0f, 0.0f, &st);
+        render_frame(&cv, view, &pr, &sctx, &ly, 0, now, &tm_now, 0.0f, 0.0f, &st);
         if (gfx_save_bmp(&cv, preview_path) != 0) {
             fprintf(stderr, "[rsd] 写入 %s 失败\n", preview_path);
             return 2;
@@ -1259,8 +1323,8 @@ int main(int argc, char **argv)
     long trans_start_ms = 0;
     const long TRANS_DUR_MS = 200;
 
-    /* 启动轻量后台 HA/传感器采集线程（64KB 栈，不阻塞主渲染循环） */
     g_shared_st = st;
+    g_shared_ly = ly;
     pthread_t poller_tid;
     pthread_attr_t pattr;
     pthread_attr_init(&pattr);
@@ -1270,8 +1334,8 @@ int main(int argc, char **argv)
 
     set_touch_grab(in.fd, 1);
 
-    fprintf(stderr, "[rsd] 启动完成 (30FPS 动画版) view=%d theme=%d (EVIOCGRAB=%d)\n",
-            view, pr.theme, g_grabbed);
+    fprintf(stderr, "[rsd] 启动完成 (30FPS + layout_p0 热加载) page=%d tpl=%d screens=%d\n",
+            view, pr.default_view, ly.screen_count);
 
     rsd_canvas next_cv;
     gfx_init(&next_cv, g_next_buf, RSD_W, RSD_H);
@@ -1284,7 +1348,7 @@ int main(int argc, char **argv)
             if (act != ACT_NONE) {
                 sleeping = 0;
                 rsd_set_backlight(st.backlight_pct > 5 ? st.backlight_pct : 30);
-                view = pr.default_view;
+                view = PAGE_STANDBY;
                 dirty = 1;
                 fprintf(stderr, "[rsd] 触摸唤醒屏幕\n");
             } else {
@@ -1292,24 +1356,25 @@ int main(int argc, char **argv)
                 continue;
             }
         } else {
-            /* 从后台线程拉取最新状态快照 */
             if (g_data_ver != seen_ver) {
                 pthread_mutex_lock(&g_st_mtx);
                 st = g_shared_st;
+                ly = g_shared_ly;
                 seen_ver = g_data_ver;
                 pthread_mutex_unlock(&g_st_mtx);
                 dirty = 1;
             }
 
+            int total = total_main_pages(&ly);
             int old_view = view;
             int sdx = 0, sdy = 0;
 
             if (act == ACT_TOGGLE_CC) {
                 reboot_armed = 0;
-                if (view < VIEW_MAIN_CNT) {
+                if (view < PAGE_CONTROLS) {
                     prev_view = view;
-                    view = VIEW_CONTROLS;
-                    sdy = 1; /* 从顶部下拉滑入 */
+                    view = PAGE_CONTROLS;
+                    sdy = 1;
                 } else {
                     view = prev_view;
                     sdy = -1;
@@ -1317,13 +1382,13 @@ int main(int argc, char **argv)
                 dirty = 1;
             } else if (act == ACT_NEXT_VIEW) {
                 reboot_armed = 0;
-                if (view >= VIEW_MAIN_CNT) { view = prev_view; sdy = -1; }
-                else { view = (view + 1) % VIEW_MAIN_CNT; sdx = -1; }
+                if (view >= PAGE_CONTROLS) { view = prev_view; sdy = -1; }
+                else { view = (view + 1) % total; sdx = -1; }
                 dirty = 1;
             } else if (act == ACT_PREV_VIEW) {
                 reboot_armed = 0;
-                if (view >= VIEW_MAIN_CNT) { view = prev_view; sdy = -1; }
-                else { view = (view + VIEW_MAIN_CNT - 1) % VIEW_MAIN_CNT; sdx = 1; }
+                if (view >= PAGE_CONTROLS) { view = prev_view; sdy = -1; }
+                else { view = (view + total - 1) % total; sdx = 1; }
                 dirty = 1;
             } else if (act == ACT_DBL_TAP) {
                 reboot_armed = 0;
@@ -1331,7 +1396,7 @@ int main(int argc, char **argv)
                 prefs_save(&pr);
                 dirty = 1;
             } else if (act == ACT_TAP) {
-                int r = handle_tap(view, in.tap_x, in.tap_y, &st, &pr, &sctx, &reboot_armed);
+                int r = handle_tap(view, in.tap_x, in.tap_y, &st, &pr, &sctx, &ly, &reboot_armed);
                 if (r == 1) {
                     int fd = open("/sys/class/pwm/pwmchip0/pwm0/enable", O_WRONLY);
                     if (fd >= 0) { (void)write(fd, "0", 1); close(fd); }
@@ -1340,41 +1405,39 @@ int main(int argc, char **argv)
                     usleep(250000);
                     continue;
                 } else if (r == 2) {
-                    /* 把本地即时修改同步回共享态，防止被后台线程覆盖 */
                     pthread_mutex_lock(&g_st_mtx);
                     g_shared_st = st;
+                    g_shared_ly = ly;
                     pthread_mutex_unlock(&g_st_mtx);
                     dirty = 1;
                 } else if (r == 3) {
                     sctx.subpage = SET_SUB_GRID;
                     sctx.confirm_arm = 0;
-                    view = VIEW_SETTINGS;
+                    view = PAGE_SETTINGS;
                     sdx = -1;
                     dirty = 1;
                 } else if (r == 4) {
-                    view = VIEW_CONTROLS;
+                    view = PAGE_CONTROLS;
                     sdx = 1;
                     dirty = 1;
                 } else if (r == 5) {
                     g_poll_now = 1;
                     dirty = 1;
                 } else if (r == 6) {
-                    /* 从待机世界地图页点击直达第一控制页（VIEW_WIDGETS） */
-                    view = VIEW_WIDGETS;
+                    view = 1; /* 直达 layout_p0.json 第 1 屏（含 3 路实体开关） */
                     sdx = -1;
                     dirty = 1;
                 }
             }
 
-            /* 处于非默认待机页且超过 idle_sec 秒无触摸时，自动平滑回到默认待机页（世界时钟） */
-            if (act == ACT_NONE && view != pr.default_view &&
+            /* 处于非待机页且超过 idle_sec 秒无触摸时，自动平滑滑回待机页 */
+            if (act == ACT_NONE && view != PAGE_STANDBY &&
                 (t0 - in.last_activity_ms) >= (long)pr.idle_sec * 1000L) {
-                view = pr.default_view;
+                view = PAGE_STANDBY;
                 sdx = 1;
                 dirty = 1;
             }
 
-            /* 视图切换时启动 200ms 30 FPS 平滑滑动过渡动画 */
             if (view != old_view && (sdx != 0 || sdy != 0)) {
                 struct timespec rt;
                 struct tm tm_now;
@@ -1384,7 +1447,7 @@ int main(int argc, char **argv)
                 float anim_t = (float)t0 / 1000.0f;
 
                 memcpy(g_prev_buf, g_canvas_buf, sizeof(g_prev_buf));
-                render_frame(&next_cv, view, &pr, &sctx, reboot_armed,
+                render_frame(&next_cv, view, &pr, &sctx, &ly, reboot_armed,
                              rt.tv_sec, &tm_now, sub, anim_t, &st);
                 trans_active = 1;
                 trans_dx = sdx;
@@ -1413,11 +1476,11 @@ int main(int argc, char **argv)
             continue;
         }
 
-        /* 判断当前视图是否需要 30 FPS 连续动画（指针表盘、旋转风扇、播放中黑胶） */
-        int is_anim_view = (view == VIEW_ANALOGUE) ||
-                           (view == VIEW_WIDGETS)  ||
-                           (view == VIEW_FAN && st.fan_count > 0 && st.fans[st.fan_idx % st.fan_count].is_on) ||
-                           (view == VIEW_MEDIA && strcmp(st.media_state, "playing") == 0);
+        int lay_n = (ly.screen_count > 0) ? ly.screen_count : 1;
+        int extra = view - lay_n - 1;
+        int is_anim_view = (view == PAGE_STANDBY && (pr.default_view == TPL_ANALOGUE || pr.default_view == TPL_CALENDAR)) ||
+                           (extra == 2 && st.fan_count > 0 && st.fans[st.fan_idx % st.fan_count].is_on) ||
+                           (extra == 5 && strcmp(st.media_state, "playing") == 0);
 
         struct timespec rt;
         struct tm tm_now;
@@ -1433,7 +1496,7 @@ int main(int argc, char **argv)
                 ensure_backlight_on(st.backlight_pct);
             }
             dirty = 0;
-            render_frame(&cv, view, &pr, &sctx, reboot_armed,
+            render_frame(&cv, view, &pr, &sctx, &ly, reboot_armed,
                          rt.tv_sec, &tm_now, sub, anim_t, &st);
             s1e_fb_blit_rgb(&fb, cv.buf, RSD_W, RSD_H);
             if (t0 - last_web_ms >= 100) {

@@ -454,6 +454,11 @@ static const char *find_entity_block(const char *json, const char *domain,
 
 void rsd_state_poll_ha(rsd_state *st)
 {
+    rsd_state_poll_ha_cb(st, NULL, NULL);
+}
+
+void rsd_state_poll_ha_cb(rsd_state *st, void (*on_states)(const char *json, void *ud), void *ud)
+{
     s1e_ha_conf conf;
     char host[128];
     int port = 8123;
@@ -473,6 +478,7 @@ void rsd_state_poll_ha(rsd_state *st)
     }
 
     const char *body = (const char *)r.body;
+    if (on_states) on_states(body, ud);
 
     /* 1. weather.* */
     const char *wblk = find_entity_block(body, "weather", 0);

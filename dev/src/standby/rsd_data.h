@@ -121,6 +121,7 @@ void rsd_state_init(rsd_state *st);
 void rsd_state_fill_demo(rsd_state *st);
 void rsd_state_poll_local(rsd_state *st);
 void rsd_state_poll_ha(rsd_state *st);
+void rsd_state_poll_ha_cb(rsd_state *st, void (*on_states)(const char *json, void *ud), void *ud);
 
 /* 硬件与 HA 交互控制 */
 int  rsd_set_relay(int id, int state);
