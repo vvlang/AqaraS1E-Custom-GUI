@@ -52,14 +52,14 @@ fi
 # 2. Stop running services if any
 # ---------------------------------------------------------------------------
 echo "[1/6] Stopping existing processes..."
-killall -9 aqgui gui_monitor.sh app_monitor.sh s1e_standalone_app ha_daemon httpd 2>/dev/null || true
+killall -9 aqgui gui_monitor.sh app_monitor.sh s1e_standalone_app ha_daemon httpd standby_rsd cam_view 2>/dev/null || true
 sleep 1
 
 # ---------------------------------------------------------------------------
 # 3. Backup existing user configs (explicit file list, not glob-based)
 # ---------------------------------------------------------------------------
 BACKUP_DIR="/data/scripts_backup_$(date +%s)"
-USER_CONFIGS="layout_p0.json sys_settings.json ha_config.json ha_cards.json lock_text.json notify_history.json energy_stats.json passwd .gesture_guide_seen"
+USER_CONFIGS="layout_p0.json sys_settings.json ha_config.json ha_cards.json lock_text.json notify_history.json energy_stats.json passwd .gesture_guide_seen dev/standby_config.json dev/standby_photo.jpg dev/standby_photo.png dev/cam_config.json"
 HAS_CFG=0
 for CFG in $USER_CONFIGS; do
     if [ -f "$TARGET_DIR/$CFG" ]; then
@@ -70,11 +70,11 @@ done
 
 if [ "$HAS_CFG" -eq 1 ]; then
     echo "[2/6] Backing up existing user configurations to $BACKUP_DIR..."
-    mkdir -p "$BACKUP_DIR"
+    mkdir -p "$BACKUP_DIR/dev"
     for CFG in $USER_CONFIGS; do
         if [ -f "$TARGET_DIR/$CFG" ]; then
             # -f (not -r) avoids accidentally copying directories of the same name.
-            cp -f "$TARGET_DIR/$CFG" "$BACKUP_DIR/" 2>/dev/null || true
+            cp -f "$TARGET_DIR/$CFG" "$BACKUP_DIR/$CFG" 2>/dev/null || true
         fi
     done
 fi
@@ -152,9 +152,10 @@ fi
 # match `.` and `..` and recursively copy the entire filesystem).
 if [ -d "$BACKUP_DIR" ]; then
     echo "[*] Restoring user configurations..."
+    mkdir -p "$TARGET_DIR/dev"
     for CFG in $USER_CONFIGS; do
         if [ -f "$BACKUP_DIR/$CFG" ]; then
-            cp -f "$BACKUP_DIR/$CFG" "$TARGET_DIR/" 2>/dev/null || true
+            cp -f "$BACKUP_DIR/$CFG" "$TARGET_DIR/$CFG" 2>/dev/null || true
         fi
     done
     rm -rf "$BACKUP_DIR"
@@ -172,6 +173,10 @@ chmod +x "$TARGET_DIR/s1e_standalone_app" \
          "$TARGET_DIR/fetch_https.sh" \
          "$TARGET_DIR/dump_incident.sh" \
          "$TARGET_DIR/post_init.sh" \
+         "$TARGET_DIR/dev/standby_rsd" \
+         "$TARGET_DIR/dev/mcp_cgi" \
+         "$TARGET_DIR/dev/cam_cgi" \
+         "$TARGET_DIR/dev/cam_view" \
          "$TARGET_DIR/curl" 2>/dev/null || true
 chmod +x "$TARGET_DIR"/*.sh 2>/dev/null || true
 
@@ -186,8 +191,12 @@ mkdir -p /tmp/www/cgi-bin
 rm -f /tmp/www/index.html /tmp/www/cgi-bin/api.cgi /tmp/snap_fast
 cp -f "$TARGET_DIR/index.html" /tmp/www/index.html 2>/dev/null || true
 cp -f "$TARGET_DIR/api.cgi" /tmp/www/cgi-bin/api.cgi 2>/dev/null || true
+cp -f "$TARGET_DIR/dev/standby_settings.html" /tmp/www/standby_settings.html 2>/dev/null || true
+cp -f "$TARGET_DIR/dev/cam_settings.html" /tmp/www/cam_settings.html 2>/dev/null || true
+cp -f "$TARGET_DIR/dev/mcp_cgi" /tmp/www/cgi-bin/mcp_cgi 2>/dev/null || true
+cp -f "$TARGET_DIR/dev/cam_cgi" /tmp/www/cgi-bin/cam_cgi 2>/dev/null || true
 cp -f "$TARGET_DIR/snap_fast" /tmp/snap_fast 2>/dev/null || true
-chmod +x /tmp/www/cgi-bin/api.cgi /tmp/snap_fast 2>/dev/null || true
+chmod +x /tmp/www/cgi-bin/api.cgi /tmp/www/cgi-bin/mcp_cgi /tmp/www/cgi-bin/cam_cgi /tmp/snap_fast 2>/dev/null || true
 killall httpd 2>/dev/null || true
 sleep 1
 httpd -p 8080 -h /tmp/www
@@ -208,10 +217,15 @@ sed -i "s/option enable 'true'/option enable 'false'/" /data/app/config/setting 
 sed -i "s/option screenAlwaysOn 'false'/option screenAlwaysOn 'true'/" /data/app/config/setting 2>/dev/null || true
 
 # 7.4 Launch core daemons (immune to SIGHUP via nohup)
-killall -9 s1e_standalone_app ha_daemon 2>/dev/null || true
+killall -9 s1e_standalone_app ha_daemon standby_rsd 2>/dev/null || true
 sleep 1
 nohup "$TARGET_DIR/ha_daemon" >/tmp/ha_daemon.log 2>&1 &
 nohup "$TARGET_DIR/s1e_standalone_app" >/tmp/app.log 2>&1 &
+if [ -x "$TARGET_DIR/dev/standby_rsd" ]; then
+    sleep 2
+    killall -STOP s1e_standalone_app 2>/dev/null || true
+    nohup "$TARGET_DIR/dev/standby_rsd" --start-active >/tmp/standby_rsd.log 2>&1 &
+fi
 
 # 7.5 Launch post_init background supervisor
 if ! ps | grep -v grep | grep -q "post_init.sh"; then
