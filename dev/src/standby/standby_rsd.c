@@ -1093,11 +1093,9 @@ static int handle_tap(int view, int x, int y, rsd_state *st, rsd_prefs *pr,
     } else if (view == VIEW_SCENES) {
         return rsd_tap_scenes(x, y, st, pr->beep_on);
     } else if (view == VIEW_WORLD) {
-        /* 轻触世界时钟视图：切换城市（SHANGHAI -> TOKYO -> MOSCOW -> LONDON -> NEW YORK -> SYDNEY） */
-        pr->world_city = (pr->world_city + 1) % WMAP_CITY_COUNT;
-        prefs_save(pr);
+        /* 待机世界地图页轻触任意位置：直接进入第一控制页（带 3 路实体开关的双栏页） */
         if (pr->beep_on) rsd_beep();
-        return 2;
+        return 6;
     } else if (view == VIEW_CONTROLS) {
         if (y >= 88 && y <= 168 && x >= 30 && x <= 450) {
             int pct = (x - 46) * 100 / 388;
@@ -1360,7 +1358,20 @@ int main(int argc, char **argv)
                 } else if (r == 5) {
                     g_poll_now = 1;
                     dirty = 1;
+                } else if (r == 6) {
+                    /* 从待机世界地图页点击直达第一控制页（VIEW_WIDGETS） */
+                    view = VIEW_WIDGETS;
+                    sdx = -1;
+                    dirty = 1;
                 }
+            }
+
+            /* 处于非默认待机页且超过 idle_sec 秒无触摸时，自动平滑回到默认待机页（世界时钟） */
+            if (act == ACT_NONE && view != pr.default_view &&
+                (t0 - in.last_activity_ms) >= (long)pr.idle_sec * 1000L) {
+                view = pr.default_view;
+                sdx = 1;
+                dirty = 1;
             }
 
             /* 视图切换时启动 200ms 30 FPS 平滑滑动过渡动画 */
