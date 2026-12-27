@@ -38,7 +38,7 @@ void rsd_render_vacuum(rsd_canvas *cv, const struct tm *t, float anim_t,
 
 void rsd_render_camera(rsd_canvas *cv, const struct tm *t,
                        const rsd_state *st, const uint8_t *cam_rgb,
-                       int cam_has_frame, int is_red, const rsd_palette *p);
+                       int cam_has_frame, int cam_err, int is_red, const rsd_palette *p);
 void rsd_render_scenes(rsd_canvas *cv, const struct tm *t,
                        const rsd_state *st, const rsd_palette *p);
 

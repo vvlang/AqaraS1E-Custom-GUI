@@ -950,8 +950,9 @@ int rsd_fetch_camera_rgb(const char *entity_id, uint8_t *out_rgb, int out_w, int
     snprintf(path, sizeof(path), "/api/camera_proxy/%s", entity_id);
     if (s1e_http_get(host, port, path, conf.token, &r) != 0) return -1;
     if (r.status != 200 || !r.body || r.len < 64) {
+        int st_code = r.status > 0 ? r.status : -1;
         s1e_http_free(&r);
-        return -1;
+        return st_code;
     }
 
     int iw = 0, ih = 0, ch = 0;

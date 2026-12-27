@@ -972,7 +972,7 @@ int rsd_tap_vacuum(int x, int y, rsd_state *st, int beep_on)
 
 void rsd_render_camera(rsd_canvas *cv, const struct tm *t,
                        const rsd_state *st, const uint8_t *cam_rgb,
-                       int cam_has_frame, int is_red, const rsd_palette *p)
+                       int cam_has_frame, int cam_err, int is_red, const rsd_palette *p)
 {
     gfx_clear(cv, p->bg);
     draw_header(cv, "监控摄像头", t, p);
@@ -1015,6 +1015,14 @@ void rsd_render_camera(rsd_canvas *cv, const struct tm *t,
         gfx_fill_rrect(cv, 36.0f, 108.0f, 88.0f, 28.0f, 14.0f, p->bg, 195);
         gfx_fill_circle(cv, 52.0f, 122.0f, 5.0f, p->ok, 255);
         gfx_draw_text(cv, 64, 114, "实时", 1, p->primary, 250);
+    } else if (cam_err == 500) {
+        gfx_draw_text_center(cv, 240, 206, "摄像头休眠或离线 (HA 500)", 2, p->alert, 240);
+        gfx_draw_text_center(cv, 240, 244, "可切换其他摄像头或点击刷新", 1, p->secondary, 220);
+    } else if (cam_err != 0) {
+        char ebuf[48];
+        snprintf(ebuf, sizeof(ebuf), "画面拉取失败 (%d)", cam_err);
+        gfx_draw_text_center(cv, 240, 206, ebuf, 2, p->alert, 240);
+        gfx_draw_text_center(cv, 240, 244, "点击下方刷新或切换摄像头", 1, p->secondary, 220);
     } else {
         gfx_draw_text_center(cv, 240, 224, "正在拉取实时画面…", 2, p->secondary, 230);
     }

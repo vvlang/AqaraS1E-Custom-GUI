@@ -76,6 +76,7 @@ static rsd_pin       g_pin;
 static rsd_pages_cfg g_pages_cfg;
 static uint8_t       g_cam_rgb[RSD_CAM_VIEW_W * RSD_CAM_VIEW_H * 3];
 static int           g_cam_has_frame = 0;
+static int           g_cam_err = 0;
 static volatile int  g_on_camera_page = 0;
 static volatile int  g_cam_refresh_now = 0;
 static char          g_cam_last_eid[64] = "";
@@ -314,14 +315,19 @@ static void *bg_poller_thread(void *arg)
                 pthread_mutex_unlock(&g_st_mtx);
                 if (ceid[0]) {
                     static uint8_t cam_tmp[RSD_CAM_VIEW_W * RSD_CAM_VIEW_H * 3];
-                    if (rsd_fetch_camera_rgb(ceid, cam_tmp, RSD_CAM_VIEW_W, RSD_CAM_VIEW_H) == 0) {
-                        pthread_mutex_lock(&g_st_mtx);
+                    int rc = rsd_fetch_camera_rgb(ceid, cam_tmp, RSD_CAM_VIEW_W, RSD_CAM_VIEW_H);
+                    pthread_mutex_lock(&g_st_mtx);
+                    if (rc == 0) {
                         memcpy(g_cam_rgb, cam_tmp, sizeof(g_cam_rgb));
                         g_cam_has_frame = 1;
+                        g_cam_err = 0;
                         snprintf(g_cam_last_eid, sizeof(g_cam_last_eid), "%s", ceid);
-                        g_data_ver++;
-                        pthread_mutex_unlock(&g_st_mtx);
+                    } else {
+                        g_cam_err = rc;
+                        if (strcmp(g_cam_last_eid, ceid) != 0) g_cam_has_frame = 0;
                     }
+                    g_data_ver++;
+                    pthread_mutex_unlock(&g_st_mtx);
                 }
             }
         }
@@ -1059,7 +1065,7 @@ static void render_frame(rsd_canvas *cv, int page, const rsd_prefs *pr,
     case PG_HUMIDIFIER: rsd_render_humidifier(cv, t, st, p);         break;
     case PG_PURIFIER:   rsd_render_fan(cv, t, anim_t, st, p);        break;
     case PG_VACUUM:     rsd_render_vacuum(cv, t, anim_t, st, p);     break;
-    case PG_CAMERA:     rsd_render_camera(cv, t, st, g_cam_rgb, g_cam_has_frame, is_red, p); break;
+    case PG_CAMERA:     rsd_render_camera(cv, t, st, g_cam_rgb, g_cam_has_frame, g_cam_err, is_red, p); break;
     case PG_SCENES:     rsd_render_scenes(cv, t, st, p);             break;
     case PG_MEDIA:      render_media(cv, t, anim_t, st, p);          break;
     default:            render_widgets(cv, t, sub_sec, st, p);       break;
@@ -1270,6 +1276,7 @@ static int handle_tap(int page, int x, int y, rsd_state *st, rsd_prefs *pr,
             if (st->camera_count > 0 &&
                 strcmp(g_cam_last_eid, st->cameras[st->camera_idx % st->camera_count].entity_id) != 0)
                 g_cam_has_frame = 0;
+            g_cam_err = 0;
             g_cam_refresh_now = 1;
         }
         return r;
