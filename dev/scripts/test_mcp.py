@@ -172,7 +172,7 @@ def main():
         _, _, b = run_cgi({"jsonrpc": "2.0", "id": 3, "method": "tools/call",
                            "params": {"name": "s1e_get_switches", "arguments": {}}}, extra_env=env)
         j = json.loads(b)
-        check("s1e_get_switches 成功", not j["result"]["isError"] and "get.state" in j["result"]["content"][0]["text"])
+        check("s1e_get_switches 成功", not j["result"]["isError"] and "call switch state" in j["result"]["content"][0]["text"])
 
         _, _, b = run_cgi({"jsonrpc": "2.0", "id": 4, "method": "tools/call",
                            "params": {"name": "s1e_set_switch", "arguments": {"id": 2, "state": 1}}}, extra_env=env)

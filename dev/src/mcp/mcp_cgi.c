@@ -490,7 +490,7 @@ static void tool_get_switches(const char *raw_id)
 {
     char out[2048];
     const char *ubus = env_or("S1E_T_UBUS_BIN", "/bin/ubus");
-    char *argv[] = { (char *)ubus, "call", "switch", "get.state", NULL };
+    char *argv[] = { (char *)ubus, "call", "switch", "state", NULL };
     int rc = run_argv(argv, out, sizeof(out));
 
     if (rc != 0) {
