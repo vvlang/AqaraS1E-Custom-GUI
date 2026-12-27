@@ -207,6 +207,11 @@ THEME_AND_PRUNE_JS = """<!-- RSD-THEME-JS-BEGIN -->
           btn.style.display='none';
         }
       });
+      var surl=document.getElementById('notifyStreamUrlInput');
+      if(surl){
+        surl.placeholder='HA 摄像头实体（如 camera.chuangmi_ipc018_acd6_video_doorbell）或图片 URL';
+        if(!surl.value) surl.value='camera.chuangmi_ipc018_acd6_video_doorbell';
+      }
     }
 
     /* tab-settings: 隐藏仅写旧 sys_settings.json 且已被 StandByRSD 接管的卡片 */

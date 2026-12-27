@@ -165,12 +165,40 @@ int rsd_notify_poll(rsd_notify *nf, long now_ms, int beep_on)
     nf->active = 1;
     nf->expire_ms = now_ms + (long)dur_s * 1000L;
 
-    /* 若存在 10 秒内新抓拍的门铃图片，自动加载预览 */
+    /* 优先支持 JSON 中的 camera_entity 或 stream_url 里的 camera.xxx（直接走 HA camera_proxy 拉 JPEG/PNG） */
     nf->has_img = 0;
-    struct stat isb;
-    if (stat(RSD_NOTIFY_IMG, &isb) == 0 && (sb.st_mtime - isb.st_mtime) <= 15 &&
-        (isb.st_mtime - sb.st_mtime) <= 15) {
-        load_notify_img(nf, RSD_NOTIFY_IMG);
+    {
+        char cam_eid[64] = "", surl[192] = "";
+        s1e_json_get_string(buf, "camera_entity", cam_eid, sizeof(cam_eid));
+        if (!cam_eid[0]) {
+            s1e_json_get_string(buf, "stream_url", surl, sizeof(surl));
+            if (strncmp(surl, "camera.", 7) == 0) {
+                snprintf(cam_eid, sizeof(cam_eid), "%s", surl);
+            } else {
+                const char *cp = strstr(surl, "/api/camera_proxy/");
+                if (cp) {
+                    cp += 18;
+                    size_t l = strcspn(cp, "?&# \t\r\n");
+                    if (l > 0 && l < sizeof(cam_eid)) {
+                        memcpy(cam_eid, cp, l);
+                        cam_eid[l] = '\0';
+                    }
+                }
+            }
+        }
+        if (cam_eid[0] &&
+            rsd_fetch_camera_rgb(cam_eid, nf->img_rgb, NOTIFY_IMG_W, NOTIFY_IMG_H) == 0) {
+            nf->has_img = 1;
+        }
+    }
+
+    /* 若未通过 HA 实体拉图，则检查 15 秒内新抓拍的 /tmp/notify_image.png */
+    if (!nf->has_img) {
+        struct stat isb;
+        if (stat(RSD_NOTIFY_IMG, &isb) == 0 && (sb.st_mtime - isb.st_mtime) <= 15 &&
+            (isb.st_mtime - sb.st_mtime) <= 15) {
+            load_notify_img(nf, RSD_NOTIFY_IMG);
+        }
     }
 
     if (beep_on) {
