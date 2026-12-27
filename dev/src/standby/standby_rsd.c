@@ -65,14 +65,15 @@ enum {
  *   特殊覆盖页：PAGE_CONTROLS = 100, PAGE_SETTINGS = 101
  */
 #define PAGE_STANDBY  0
+#define PAGE_WIDGETS  1
 #define PAGE_CONTROLS 100
 #define PAGE_SETTINGS 101
 #define HA_EXTRA_CNT  6
 
 static int total_main_pages(const rsd_layout *ly)
 {
-    int n = (ly && ly->screen_count > 0) ? ly->screen_count : 1;
-    return 1 + n + HA_EXTRA_CNT;
+    int n = (ly && ly->screen_count > 0) ? ly->screen_count : 0;
+    return 2 + n + HA_EXTRA_CNT;
 }
 
 #define RSD_CFG_PATH "/data/scripts/dev/standby_config.json"
@@ -935,7 +936,7 @@ static void render_frame(rsd_canvas *cv, int page, const rsd_prefs *pr,
     const rsd_palette *p = pick_palette(pr->theme, t);
     int is_red = (p == &PAL_RED);
     int total = total_main_pages(ly);
-    int lay_n = (ly && ly->screen_count > 0) ? ly->screen_count : 1;
+    int lay_n = (ly && ly->screen_count > 0) ? ly->screen_count : 0;
 
     if (page == PAGE_CONTROLS) {
         render_controls(cv, t, st, pr->theme, reboot_armed, p);
@@ -957,18 +958,22 @@ static void render_frame(rsd_canvas *cv, int page, const rsd_prefs *pr,
         return;
     }
 
-    /* 1 .. lay_n: 可视化排版编辑器 (layout_p0.json) 的各屏 */
-    if (page >= 1 && page <= lay_n) {
-        if (ly && ly->screen_count > 0)
-            rsd_render_layout_screen(cv, ly, page - 1, t, st, p);
-        else
-            render_widgets(cv, t, sub_sec, st, p);
+    /* 1: 经典 StandByRSD 综合卡片页（时间 + 日期 + 温度天气 + 实时功率与 3 路开关） */
+    if (page == PAGE_WIDGETS) {
+        render_widgets(cv, t, sub_sec, st, p);
         draw_view_dots(cv, page, total, p);
         return;
     }
 
-    /* lay_n + 1 .. lay_n + 6: StandByRSD 专精 HA 域控制页 */
-    int extra = page - lay_n - 1;
+    /* 2 .. 1 + lay_n: 可视化排版编辑器 (layout_p0.json) 的各屏 */
+    if (page >= 2 && page < 2 + lay_n) {
+        rsd_render_layout_screen(cv, ly, page - 2, t, st, p);
+        draw_view_dots(cv, page, total, p);
+        return;
+    }
+
+    /* 2 + lay_n .. 7 + lay_n: StandByRSD 专精 HA 域控制页 */
+    int extra = page - (2 + lay_n);
     switch (extra) {
     case 0: rsd_render_climate(cv, t, st, p);        break;
     case 1: rsd_render_cover(cv, t, st, p);          break;
@@ -1082,36 +1087,47 @@ static int input_poll(rsd_input *in, int active)
     return action;
 }
 
+static int tap_widgets_relays(int x, int y, rsd_state *st, int beep_on)
+{
+    if (y >= 376 && y <= 448 && x >= 258 && x <= 452) {
+        for (int i = 0; i < 3; i++) {
+            int rx = 268 + i * 60;
+            if (x >= rx - 6 && x <= rx + 58) {
+                int next = (st->relays[i] == 1) ? 0 : 1;
+                if (rsd_set_relay(i + 1, next) == 0) {
+                    st->relays[i] = next;
+                    if (beep_on) rsd_beep();
+                    return 2;
+                }
+            }
+        }
+    }
+    return 0;
+}
+
 /* 处理各视图上的卡片点击，返回: 0=无, 1=息屏, 2=重绘, 3=打开设置页, 4=返回控制中心, 5=刷新HA, 6=进第1控制页 */
 static int handle_tap(int page, int x, int y, rsd_state *st, rsd_prefs *pr,
                       rsd_set_ctx *sctx, rsd_layout *ly, int *reboot_armed)
 {
-    int lay_n = (ly && ly->screen_count > 0) ? ly->screen_count : 1;
+    int lay_n = (ly && ly->screen_count > 0) ? ly->screen_count : 0;
 
     if (page == PAGE_STANDBY) {
-        /* 任意待机模板下轻触屏幕：直接滑入第一控制页（layout_p0.json 第 1 屏，含 3 路实体开关） */
+        /* 若待机模板选的是时钟日历，直接点右下 1/2/3 可控开关 */
+        if ((pr->default_view % TPL_COUNT) == TPL_CALENDAR) {
+            int r = tap_widgets_relays(x, y, st, pr->beep_on);
+            if (r) return r;
+        }
+        /* 轻触屏幕任意处：直接滑入第一控制页（经典综合卡片页） */
         if (pr->beep_on) rsd_beep();
         return 6;
     }
 
-    if (page >= 1 && page <= lay_n) {
-        if (ly && ly->screen_count > 0)
-            return rsd_tap_layout_screen(x, y, ly, page - 1, st, pr->beep_on);
-        /* 兜底双栏 Widgets 的 3 路继电器点击 */
-        if (y >= 376 && y <= 448 && x >= 258 && x <= 452) {
-            for (int i = 0; i < 3; i++) {
-                int rx = 268 + i * 60;
-                if (x >= rx - 6 && x <= rx + 58) {
-                    int next = (st->relays[i] == 1) ? 0 : 1;
-                    if (rsd_set_relay(i + 1, next) == 0) {
-                        st->relays[i] = next;
-                        if (pr->beep_on) rsd_beep();
-                        return 2;
-                    }
-                }
-            }
-        }
-        return 0;
+    if (page == PAGE_WIDGETS) {
+        return tap_widgets_relays(x, y, st, pr->beep_on);
+    }
+
+    if (page >= 2 && page < 2 + lay_n) {
+        return rsd_tap_layout_screen(x, y, ly, page - 2, st, pr->beep_on);
     }
 
     if (page == PAGE_CONTROLS) {
@@ -1165,7 +1181,7 @@ static int handle_tap(int page, int x, int y, rsd_state *st, rsd_prefs *pr,
     }
 
     /* HA 专精控制页 */
-    int extra = page - lay_n - 1;
+    int extra = page - (2 + lay_n);
     switch (extra) {
     case 0: return rsd_tap_climate(x, y, st, pr->beep_on);
     case 1: return rsd_tap_cover(x, y, st, pr->beep_on);
@@ -1476,9 +1492,10 @@ int main(int argc, char **argv)
             continue;
         }
 
-        int lay_n = (ly.screen_count > 0) ? ly.screen_count : 1;
-        int extra = view - lay_n - 1;
-        int is_anim_view = (view == PAGE_STANDBY && (pr.default_view == TPL_ANALOGUE || pr.default_view == TPL_CALENDAR)) ||
+        int lay_n = (ly.screen_count > 0) ? ly.screen_count : 0;
+        int extra = view - (2 + lay_n);
+        int is_anim_view = (view == PAGE_WIDGETS) ||
+                           (view == PAGE_STANDBY && (pr.default_view == TPL_ANALOGUE || pr.default_view == TPL_CALENDAR)) ||
                            (extra == 2 && st.fan_count > 0 && st.fans[st.fan_idx % st.fan_count].is_on) ||
                            (extra == 5 && strcmp(st.media_state, "playing") == 0);
 
