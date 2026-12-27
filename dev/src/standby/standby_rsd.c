@@ -909,14 +909,15 @@ static int input_poll(rsd_input *in, int active)
                     int adx = dx < 0 ? -dx : dx;
                     int ady = dy < 0 ? -dy : dy;
 
-                    if (in->start_y < 64 && dy >= 100 && ady > adx) {
-                        /* 从屏幕最顶端下拉：拉出 StandByRSD 控制中心 */
+                    if (in->start_y < 100 && dy >= 80 && ady > adx) {
+                        /* 从顶部区域下拉：打开 StandByRSD 控制中心 */
                         action = ACT_TOGGLE_CC;
-                    } else if (ady >= 110 && ady > adx * 2) {
+                    } else if (adx >= 100 && adx > ady) {
+                        /* 左滑下一页、右滑上一页（符合 S1E 与手机横向翻页直觉） */
+                        action = (dx < 0) ? ACT_NEXT_VIEW : ACT_PREV_VIEW;
+                    } else if (ady >= 100 && ady > adx) {
+                        /* 上滑下一视图（在控制中心/设置页里上滑即关闭返回）；中部下滑上一视图 */
                         action = (dy < 0) ? ACT_NEXT_VIEW : ACT_PREV_VIEW;
-                    } else if (adx >= 140 && adx > ady * 2) {
-                        /* 左滑 / 右滑统一拉出或关闭 StandByRSD 控制中心 */
-                        action = ACT_TOGGLE_CC;
                     } else if (adx < 45 && ady < 45) {
                         in->tap_x = in->cur_x;
                         in->tap_y = in->cur_y;
