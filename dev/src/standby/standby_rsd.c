@@ -839,13 +839,13 @@ static int input_poll(rsd_input *in, int active)
                     int ady = dy < 0 ? -dy : dy;
 
                     if (in->start_y < 64 && dy >= 100 && ady > adx) {
-                        /* 从屏幕最顶端下拉：直接拉出原生控制中心/兜底设置 */
+                        /* 从屏幕最顶端下拉：拉出 StandByRSD 控制中心 */
                         action = ACT_EXIT_CC;
                     } else if (ady >= 110 && ady > adx * 2) {
                         action = (dy < 0) ? ACT_NEXT_VIEW : ACT_PREV_VIEW;
                     } else if (adx >= 140 && adx > ady * 2) {
-                        /* 右滑拉出控制中心/兜底设置，左滑切回原生主桌面 */
-                        action = (dx > 0) ? ACT_EXIT_CC : ACT_EXIT_DASH;
+                        /* 左滑 / 右滑统一拉出或关闭 StandByRSD 控制中心，不再误跳出到原版界面 */
+                        action = ACT_EXIT_CC;
                     } else if (adx < 45 && ady < 45) {
                         in->tap_x = in->cur_x;
                         in->tap_y = in->cur_y;
