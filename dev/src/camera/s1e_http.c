@@ -30,22 +30,22 @@ static int debug_on(void)
 
 #define DBG(...) do { if (debug_on()) fprintf(stderr, __VA_ARGS__); } while (0)
 
-/* 大小写不敏感的子串查找。不用 strcasestr，避免依赖 GNU 扩展。 */
-static int ci_contains(const char *hay, const char *needle)
+/* 在长度限定的缓冲区内做大小写不敏感子串查找，避免越过行尾或依赖 GNU 扩展。 */
+static int ci_contains_n(const char *hay, size_t hay_len, const char *needle)
 {
     size_t nl;
     if (!hay || !needle) return 0;
     nl = strlen(needle);
     if (nl == 0) return 1;
-    for (; *hay; hay++) {
-        size_t i;
-        for (i = 0; i < nl; i++) {
-            if (hay[i] == '\0') return 0;
-            if (tolower((unsigned char)hay[i]) !=
-                tolower((unsigned char)needle[i]))
+    if (hay_len < nl) return 0;
+    for (size_t i = 0; i + nl <= hay_len; i++) {
+        size_t j;
+        for (j = 0; j < nl; j++) {
+            if (tolower((unsigned char)hay[i + j]) !=
+                tolower((unsigned char)needle[j]))
                 break;
         }
-        if (i == nl) return 1;
+        if (j == nl) return 1;
     }
     return 0;
 }
@@ -145,30 +145,34 @@ static long header_value(const unsigned char *buf, long hdr_found,
 static size_t read_all(int fd, unsigned char **out, size_t *out_len)
 {
     size_t cap = RX_CHUNK * 2, len = 0;
-    unsigned char *buf = malloc(cap);
+    unsigned char *buf = malloc(cap + 1);
     if (!buf) return 0;
 
     for (;;) {
+        size_t want;
         ssize_t n;
 
-        if (len + RX_CHUNK + 1 > cap) {
+        if (len >= RX_MAX) break;
+        want = RX_MAX - len;
+        if (want > RX_CHUNK) want = RX_CHUNK;
+
+        if (len + want > cap) {
             size_t ncap = cap * 2;
             unsigned char *nb;
             if (ncap > RX_MAX) ncap = RX_MAX;
-            if (ncap <= cap) break;              /* 已达上限 */
-            nb = realloc(buf, ncap);
+            if (ncap < len + want) ncap = len + want;
+            nb = realloc(buf, ncap + 1);
             if (!nb) { free(buf); return 0; }
             buf = nb;
             cap = ncap;
         }
 
-        n = read(fd, buf + len, RX_CHUNK);
+        n = read(fd, buf + len, want);
         if (n <= 0) break;
         len += (size_t)n;
-
-        if (len >= RX_MAX) break;
     }
 
+    buf[len] = '\0';
     *out = buf;
     *out_len = len;
     return len;
@@ -178,7 +182,7 @@ static int decode_chunked(const unsigned char *in, size_t n,
                           unsigned char **out, size_t *out_len)
 {
     size_t pos = 0, cap = n, len = 0;
-    unsigned char *buf = malloc(cap ? cap : 1);
+    unsigned char *buf = malloc(cap + 1);
     if (!buf) return -1;
 
     while (pos < n) {
@@ -219,6 +223,7 @@ static int decode_chunked(const unsigned char *in, size_t n,
             pos += 2;
     }
 
+    buf[len] = '\0';
     *out = buf;
     *out_len = len;
     return 0;
@@ -296,11 +301,16 @@ int s1e_http_get(const char *host, int port, const char *path,
         const unsigned char *body = raw + hdr_end + 4;
         size_t body_len = raw_len - (size_t)hdr_end - 4;
 
-        /* Transfer-Encoding: chunked */
+        /* Transfer-Encoding: chunked（仅在当前头行内匹配，避免穿透到后续头或正文） */
         long te = header_value(raw, hdr_end, "Transfer-Encoding");
-        DBG("[http] Transfer-Encoding 位于 %ld, 命中=%d\n",
-            te, te >= 0 && ci_contains((const char *)raw + te, "chunked"));
-        if (te >= 0 && ci_contains((const char *)raw + te, "chunked")) {
+        int is_chunked = 0;
+        if (te >= 0) {
+            long te_e = find_bytes(raw + te, (size_t)(hdr_end - te), "\r\n", 2);
+            size_t te_len = (te_e < 0) ? (size_t)(hdr_end - te) : (size_t)te_e;
+            is_chunked = ci_contains_n((const char *)raw + te, te_len, "chunked");
+        }
+        DBG("[http] Transfer-Encoding 位于 %ld, 命中=%d\n", te, is_chunked);
+        if (is_chunked) {
             if (decode_chunked(body, body_len, &resp->body, &resp->len) != 0) {
                 free(raw);
                 return -1;
@@ -321,12 +331,14 @@ int s1e_http_get(const char *host, int port, const char *path,
             resp->body = NULL;
             resp->len = 0;
         } else {
-            resp->body = malloc(body_len);
+            /* 多留 1 字节补 '\0'，调用方按 C 字符串解析 JSON 时不会越界 */
+            resp->body = malloc(body_len + 1);
             if (!resp->body) {
                 free(raw);
                 return -1;
             }
             memcpy(resp->body, body, body_len);
+            resp->body[body_len] = '\0';
             resp->len = body_len;
         }
     }

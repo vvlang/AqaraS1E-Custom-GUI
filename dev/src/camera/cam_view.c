@@ -298,12 +298,12 @@ int main(int argc, char **argv)
      */
 
     long last_log_ms = 0;
+    int was_on_camera_page = 0;
 
     while (!g_stop) {
         uint8_t *rgb = NULL;
         int w = 0, h = 0, st = 0;
         long t0, spent, wait;
-        int was_on_camera_page = 0;
 
         s1e_touch_poll(&touch);
 
@@ -343,7 +343,15 @@ int main(int argc, char **argv)
             }
         } else {
             fprintf(stderr, "[cam] 取帧失败，%d 秒后重试\n", backoff);
-            sleep((unsigned)backoff);
+            /* 退避期间保持触摸轮询，用户滑出摄像头屏或收到退出信号时立即响应 */
+            for (int ms = 0; ms < backoff * 1000 && !g_stop; ms += 100) {
+                usleep(100000);
+                s1e_touch_poll(&touch);
+                if (touch.page != cfg.camera_page) {
+                    was_on_camera_page = 0;
+                    break;
+                }
+            }
             if (backoff < MAX_BACKOFF_S) backoff *= 2;
             continue;
         }

@@ -111,8 +111,11 @@ void s1e_fb_blit_rgb(s1e_fb *fb, const uint8_t *src, int src_w, int src_h)
     if (!fb->base || src_w <= 0 || src_h <= 0)
         return;
 
-    /* 位域只需取一次 */
+    /* 每次绘制前刷新 vscreeninfo，同步引擎可能已翻转的双缓冲 yoffset */
     if (ioctl(fb->fd, FBIOGET_VSCREENINFO, &g_vsi) < 0)
+        return;
+    fb->yoffset = g_vsi.yoffset;
+    if ((size_t)(fb->yres + fb->yoffset) * fb->line_length > fb->map_len)
         return;
 
     for (y = 0; y < (int)fb->yres; y++) {
@@ -139,6 +142,9 @@ void s1e_fb_fill_rgb(s1e_fb *fb, uint8_t r, uint8_t g, uint8_t b)
     if (!fb->base)
         return;
     if (ioctl(fb->fd, FBIOGET_VSCREENINFO, &g_vsi) < 0)
+        return;
+    fb->yoffset = g_vsi.yoffset;
+    if ((size_t)(fb->yres + fb->yoffset) * fb->line_length > fb->map_len)
         return;
 
     for (y = 0; y < (int)fb->yres; y++) {

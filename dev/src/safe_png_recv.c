@@ -90,6 +90,7 @@ int main(void)
     static unsigned char buf[READ_BUF];
     unsigned char head[24];
     unsigned total = 0;
+    size_t head_got = 0;
     int have_head = 0;
     ssize_t n;
 
@@ -112,14 +113,19 @@ int main(void)
             _exit(4);
         }
 
-        /* 头部攒够 24 字节后立即校验签名，不等收完整个文件 */
-        if (!have_head && total >= sizeof(head)) {
-            memcpy(head, buf, sizeof(head));
-            have_head = 1;
-            if (memcmp(head, PNG_SIG, 8) != 0) {
-                close(fd);
-                unlink(TMP_PATH);
-                _exit(2);
+        /* 头部按块累积攒够 24 字节后立即校验签名，兼容管道分包到达 */
+        if (!have_head) {
+            size_t need = sizeof(head) - head_got;
+            size_t take = ((size_t)n < need) ? (size_t)n : need;
+            memcpy(head + head_got, buf, take);
+            head_got += take;
+            if (head_got >= sizeof(head)) {
+                have_head = 1;
+                if (memcmp(head, PNG_SIG, 8) != 0) {
+                    close(fd);
+                    unlink(TMP_PATH);
+                    _exit(2);
+                }
             }
         }
 

@@ -101,19 +101,26 @@ static const char *get_secret(void)
         if (n >= 8) return sec;
     }
 
-    /* 首次运行：生成一个足够随机的密钥 */
-    seed = (unsigned)time(NULL) ^ ((unsigned)getpid() << 16)
-         ^ (unsigned)(size_t)&sec;
-    f = fopen("/dev/urandom", "r");
-    if (f) {
-        unsigned r1 = 0, r2 = 0;
-        if (fread(&r1, sizeof(r1), 1, f) == 1 &&
-            fread(&r2, sizeof(r2), 1, f) == 1) {
-            seed ^= r1 * 2654435761u ^ r2;
+    /* 首次运行：从 /dev/urandom 读 16 字节（128 bit 熵）生成 32 位十六进制密钥 */
+    {
+        unsigned char rnd[16];
+        int got_rnd = 0;
+        f = fopen("/dev/urandom", "rb");
+        if (f) {
+            if (fread(rnd, 1, sizeof(rnd), f) == sizeof(rnd))
+                got_rnd = 1;
+            fclose(f);
         }
-        fclose(f);
+        if (got_rnd) {
+            for (size_t i = 0; i < sizeof(rnd); i++)
+                snprintf(sec + i * 2, 3, "%02x", rnd[i]);
+        } else {
+            seed = (unsigned)time(NULL) ^ ((unsigned)getpid() << 16)
+                 ^ (unsigned)(size_t)&sec;
+            snprintf(sec, sizeof(sec), "%08x%08x",
+                     seed, (unsigned)getpid() * 2654435761u);
+        }
     }
-    snprintf(sec, sizeof(sec), "%08x%08x", seed, (unsigned)getpid() * 2654435761u);
 
     fd = open(secret_path(), O_WRONLY | O_CREAT | O_TRUNC, 0600);
     if (fd >= 0) {
@@ -124,28 +131,33 @@ static const char *get_secret(void)
     return sec;
 }
 
-/* 从 HTTP_COOKIE 里取出 cams=<secret> 并比对 */
+/* 从 HTTP_COOKIE 里按 ; 分隔精确取出 cams=<secret> 并比对 */
 static int check_secret(void)
 {
     const char *ck = getenv("HTTP_COOKIE");
-    const char *s;
-    size_t n;
+    const char *p;
+    const char *expect;
 
     if (!ck) return -1;
-    s = strstr(ck, "cams=");
-    if (!s) return -1;
-    s += 5;
-    n = strcspn(s, "; \r\n");
-    if (n == 0 || n >= 40) return -1;
+    expect = get_secret();
 
-    {
-        char got[40];
-        memcpy(got, s, n);
-        got[n] = '\0';
-        if (strcmp(got, get_secret()) != 0)
-            return -1;
+    p = ck;
+    while (*p) {
+        while (*p == ' ' || *p == '\t' || *p == ';') p++;
+        if (strncmp(p, "cams=", 5) == 0) {
+            const char *val = p + 5;
+            size_t n = strcspn(val, "; \t\r\n");
+            if (n > 0 && n < 40) {
+                char got[40];
+                memcpy(got, val, n);
+                got[n] = '\0';
+                if (strcmp(got, expect) == 0)
+                    return 0;
+            }
+        }
+        while (*p && *p != ';') p++;
     }
-    return 0;
+    return -1;
 }
 
 /* ---------------- 通用辅助 ---------------- */
@@ -154,11 +166,14 @@ static int check_secret(void)
 static int read_post(char *buf, size_t cap)
 {
     const char *clen = getenv("CONTENT_LENGTH");
+    char *end = NULL;
+    long v;
     size_t want, got = 0;
 
-    if (!clen) return -1;
-    want = (size_t)atoi(clen);
-    if (want == 0 || want >= cap) return -1;
+    if (!clen || !*clen) return -1;
+    v = strtol(clen, &end, 10);
+    if (end == clen || v <= 0 || (size_t)v >= cap) return -1;
+    want = (size_t)v;
 
     while (got < want) {
         ssize_t n = read(STDIN_FILENO, buf + got, want - got);
@@ -317,6 +332,13 @@ static int do_list(void)
         return 1;
     }
 
+    if (!r.body || r.len == 0) {
+        http_out("application/json; charset=utf-8");
+        printf("[]\n");
+        s1e_http_free(&r);
+        return 0;
+    }
+
     emit_entities((const char *)r.body, "camera");
     s1e_http_free(&r);
     return 0;
@@ -358,9 +380,16 @@ static int do_save(void)
         return 1;
     }
 
+    /* 先加载现有/默认配置，确保布局不可读时所有字段都有合法初值 */
+    s1e_camcfg_load(&cfg, NULL);
+
     if (s1e_json_get_string(body, "entity", cfg.entity, sizeof(cfg.entity)) != 0 ||
         cfg.entity[0] == '\0') {
         json_err("缺少 entity 字段");
+        return 1;
+    }
+    if (!s1e_entity_valid(cfg.entity)) {
+        json_err("entity 格式非法，须为 camera.xxx");
         return 1;
     }
 
@@ -496,7 +525,8 @@ static int do_restart(void)
 
     /* 父进程：只等第一个子进程 fork 完就返回，不等真正的重启 */
     waitpid(pid, NULL, 0);
-    usleep(2500000);   /* 给 cam_view 一点启动时间 */
+    sleep(2);          /* POSIX 要求 usleep 参数 < 1000000，拆分等待给 cam_view 启动时间 */
+    usleep(500000);
 
     char esc[960];
     s1e_cam_cfg cfg;

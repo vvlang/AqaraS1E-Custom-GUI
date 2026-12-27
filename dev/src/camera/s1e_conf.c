@@ -97,6 +97,26 @@ void s1e_json_escape(const char *in, char *out, size_t out_len)
     out[o] = '\0';
 }
 
+int s1e_entity_valid(const char *entity)
+{
+    size_t i;
+
+    if (!entity || strncmp(entity, "camera.", 7) != 0)
+        return 0;
+    if (entity[7] == '\0')
+        return 0;
+    for (i = 7; entity[i]; i++) {
+        unsigned char c = (unsigned char)entity[i];
+        int ok = (c >= 'a' && c <= 'z') ||
+                 (c >= 'A' && c <= 'Z') ||
+                 (c >= '0' && c <= '9') ||
+                 c == '_' || c == '-';
+        if (!ok || i >= 127)
+            return 0;
+    }
+    return 1;
+}
+
 int s1e_camcfg_load(s1e_cam_cfg *cfg, const char *path)
 {
     static char buf[1024];
@@ -123,7 +143,13 @@ int s1e_camcfg_load(s1e_cam_cfg *cfg, const char *path)
     fclose(f);
     buf[n] = '\0';
 
-    s1e_json_get_string(buf, "entity", cfg->entity, sizeof(cfg->entity));
+    {
+        char ent[sizeof(cfg->entity)];
+        if (s1e_json_get_string(buf, "entity", ent, sizeof(ent)) == 0 &&
+            s1e_entity_valid(ent)) {
+            snprintf(cfg->entity, sizeof(cfg->entity), "%s", ent);
+        }
+    }
     cfg->fps         = s1e_json_get_int(buf, "fps", cfg->fps);
     cfg->width       = s1e_json_get_int(buf, "width", cfg->width);
     cfg->height      = s1e_json_get_int(buf, "height", cfg->height);
@@ -176,8 +202,10 @@ int s1e_engine_pages(const char *layout_path)
 
 int s1e_camcfg_write(const s1e_cam_cfg *cfg, const char *path)
 {
+    char esc[sizeof(cfg->entity) * 6];
     FILE *f = fopen(path ? path : path_or_env("S1E_T_CAMCFG", S1E_CAMCFG_PATH), "w");
     if (!f) return -1;
+    s1e_json_escape(cfg->entity, esc, sizeof(esc));
     fprintf(f,
         "{\n"
         "  \"_说明\": \"改完这个文件后重启 cam_view 生效\",\n"
@@ -188,7 +216,7 @@ int s1e_camcfg_write(const s1e_cam_cfg *cfg, const char *path)
         "  \"camera_page\": %d,\n"
         "  \"total_pages\": %d\n"
         "}\n",
-        cfg->entity, cfg->width, cfg->height, cfg->fps,
+        esc, cfg->width, cfg->height, cfg->fps,
         cfg->camera_page, cfg->total_pages);
     fclose(f);
     return 0;

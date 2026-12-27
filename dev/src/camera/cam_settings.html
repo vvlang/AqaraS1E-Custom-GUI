@@ -263,6 +263,11 @@ async function loadEntities(current) {
   try {
     const r = await fetch(CGI + '?action=list', { cache: 'no-store' });
     const list = await r.json();
+    if (!r.ok || !Array.isArray(list)) {
+      sel.innerHTML = '<option value="">加载失败</option>';
+      status('读取实体列表失败：' + ((list && list.message) || ('HTTP ' + r.status)), 'err');
+      return;
+    }
     if (!list.length) {
       sel.innerHTML = '<option value="">（未找到摄像头实体）</option>';
       return;

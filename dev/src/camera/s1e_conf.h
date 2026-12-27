@@ -59,6 +59,9 @@ int s1e_count_screens(const char *layout_path);
  */
 int s1e_engine_pages(const char *layout_path);
 
+/* 校验摄像头实体名是否合法（须为 camera.<[a-zA-Z0-9_]+>，防止路径穿越或头注入） */
+int s1e_entity_valid(const char *entity);
+
 /* 把 cfg 里的全部字段写盘。设置页保存走这里。 */
 int s1e_camcfg_write(const s1e_cam_cfg *cfg, const char *path);
 
