@@ -1,0 +1,306 @@
+/* ==========================================================================
+   StandByRSD Web Console Theme (Classic Dark + Night Red)
+   Matches Aqara S1E native StandByRSD palette (PAL_CLASSIC / PAL_RED)
+   ========================================================================== */
+:root {
+  --bg-base: #000000;
+  --bg-card: #14161b;
+  --bg-card-hover: #1c1f27;
+  --border-card: #2a2e38;
+  --border-accent: rgba(255, 159, 10, 0.55);
+  --text-primary: #f5f7fa;
+  --text-secondary: #8e95a2;
+  --text-muted: #585f6e;
+  --accent-blue: #ff9f0a;
+  --accent-cyan: #ff9f0a;
+  --accent-green: #30d158;
+  --accent-amber: #ff9f0a;
+  --accent-rose: #ff453a;
+  --accent-cool: #5ac8fa;
+  --radius-lg: 22px;
+  --radius-md: 14px;
+  --radius-sm: 10px;
+}
+
+html[data-rsd-theme="red"] {
+  --bg-base: #000000;
+  --bg-card: #1a0606;
+  --bg-card-hover: #260909;
+  --border-card: #3c1010;
+  --border-accent: rgba(232, 38, 38, 0.65);
+  --text-primary: #e82626;
+  --text-secondary: #961a1a;
+  --text-muted: #6e1414;
+  --accent-blue: #e82626;
+  --accent-cyan: #e82626;
+  --accent-green: #c92020;
+  --accent-amber: #e82626;
+  --accent-rose: #ff3b30;
+  --accent-cool: #c92020;
+}
+
+* {
+  font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "PingFang SC", "Hiragino Sans GB", "Helvetica Neue", sans-serif;
+}
+
+body {
+  background-color: var(--bg-base) !important;
+  background-image: none !important;
+  color: var(--text-primary) !important;
+  -webkit-font-smoothing: antialiased;
+}
+
+/* Header & Navigation */
+header {
+  background: rgba(0, 0, 0, 0.88) !important;
+  border-bottom: 1px solid var(--border-card) !important;
+  backdrop-filter: blur(20px);
+  -webkit-backdrop-filter: blur(20px);
+}
+.brand-logo {
+  background: var(--bg-card) !important;
+  border: 1.5px solid var(--border-accent) !important;
+  color: var(--accent-amber) !important;
+  border-radius: 12px !important;
+  box-shadow: none !important;
+}
+.brand h1 {
+  font-weight: 700 !important;
+  letter-spacing: -0.4px;
+  color: var(--text-primary);
+}
+.brand-badge {
+  border-radius: 999px !important;
+  font-weight: 600 !important;
+  letter-spacing: 0.2px;
+}
+html[data-rsd-theme="red"] .brand-badge {
+  background: rgba(232, 38, 38, 0.14) !important;
+  color: #e82626 !important;
+  border-color: rgba(232, 38, 38, 0.4) !important;
+}
+
+.tab-btn {
+  border-radius: 999px !important;
+  padding: 7px 14px !important;
+  font-weight: 600 !important;
+  color: var(--text-secondary) !important;
+  border: 1px solid transparent !important;
+}
+.tab-btn:hover {
+  background: var(--bg-card) !important;
+  color: var(--text-primary) !important;
+  border-color: var(--border-card) !important;
+}
+.tab-btn.active {
+  background: rgba(255, 159, 10, 0.16) !important;
+  color: var(--accent-amber) !important;
+  border-color: var(--border-accent) !important;
+}
+html[data-rsd-theme="red"] .tab-btn,
+html[data-rsd-theme="red"] .tab-btn[style] {
+  background: transparent !important;
+  color: var(--text-secondary) !important;
+  border-color: transparent !important;
+}
+html[data-rsd-theme="red"] .tab-btn.active,
+html[data-rsd-theme="red"] .tab-btn:hover {
+  background: rgba(232, 38, 38, 0.16) !important;
+  color: #e82626 !important;
+  border-color: rgba(232, 38, 38, 0.48) !important;
+}
+
+/* StandByRSD Cards */
+.screen-card,
+.glass-card,
+.slot-card,
+.editor-canvas-wrap,
+.screencast-box {
+  background: var(--bg-card) !important;
+  border: 1px solid var(--border-card) !important;
+  border-radius: var(--radius-lg) !important;
+  box-shadow: none !important;
+  backdrop-filter: none !important;
+}
+
+.screen-container,
+.editor-canvas,
+.s1e-frame {
+  border-radius: 24px !important;
+  box-shadow: 0 0 0 2px var(--border-card), 0 18px 40px rgba(0, 0, 0, 0.85) !important;
+  background: #000000 !important;
+}
+
+.card-title {
+  font-weight: 700 !important;
+  letter-spacing: -0.2px;
+  color: var(--text-primary);
+}
+
+/* Relay Tiles — Match S1E StandByRSD Switch Cards */
+.relay-item {
+  background: #0c0e12 !important;
+  border: 1.5px solid var(--border-card) !important;
+  border-radius: 18px !important;
+  padding: 16px 12px !important;
+}
+html[data-rsd-theme="red"] .relay-item {
+  background: #120404 !important;
+}
+.relay-item:hover {
+  border-color: var(--border-accent) !important;
+  background: var(--bg-card-hover) !important;
+}
+.relay-item.on {
+  background: var(--accent-green) !important;
+  border-color: var(--accent-green) !important;
+  box-shadow: none !important;
+  color: #000000 !important;
+}
+.relay-item.on .relay-name,
+.relay-item.on .relay-status {
+  color: #000000 !important;
+  font-weight: 700 !important;
+}
+
+/* Stats Boxes */
+.stat-box {
+  background: #0c0e12 !important;
+  border: 1px solid var(--border-card) !important;
+  border-radius: 16px !important;
+}
+html[data-rsd-theme="red"] .stat-box {
+  background: #120404 !important;
+}
+.stat-value {
+  color: var(--text-primary) !important;
+  font-variant-numeric: tabular-nums;
+  font-weight: 700 !important;
+}
+
+/* Forms & Inputs */
+.form-select,
+.form-input,
+select,
+input[type="text"],
+input[type="number"],
+input[type="password"],
+textarea {
+  background: #0c0e12 !important;
+  border: 1px solid var(--border-card) !important;
+  color: var(--text-primary) !important;
+  border-radius: var(--radius-sm) !important;
+}
+html[data-rsd-theme="red"] .form-select,
+html[data-rsd-theme="red"] .form-input,
+html[data-rsd-theme="red"] select,
+html[data-rsd-theme="red"] input[type="text"],
+html[data-rsd-theme="red"] input[type="number"],
+html[data-rsd-theme="red"] input[type="password"],
+html[data-rsd-theme="red"] textarea {
+  background: #120404 !important;
+}
+.form-select:focus,
+.form-input:focus {
+  border-color: var(--accent-amber) !important;
+}
+
+/* Buttons */
+.btn-primary {
+  background: var(--accent-amber) !important;
+  color: #000000 !important;
+  border-radius: 999px !important;
+  font-weight: 700 !important;
+  box-shadow: none !important;
+}
+.btn-primary:hover {
+  filter: brightness(1.08);
+  transform: translateY(-1px);
+}
+.btn-secondary {
+  background: var(--bg-card-hover) !important;
+  color: var(--text-primary) !important;
+  border: 1px solid var(--border-card) !important;
+  border-radius: 999px !important;
+  font-weight: 600 !important;
+}
+.btn-secondary:hover {
+  border-color: var(--border-accent) !important;
+}
+
+.slot-badge {
+  background: rgba(255, 159, 10, 0.16) !important;
+  color: var(--accent-amber) !important;
+  border-radius: 999px !important;
+}
+
+/* Editor & Terminal */
+.editor-comp {
+  border-color: rgba(255, 159, 10, 0.7) !important;
+  border-radius: 16px !important;
+}
+.step-badge.active,
+.dpad-btn:active {
+  background: var(--accent-amber) !important;
+  color: #000000 !important;
+  border-color: var(--accent-amber) !important;
+}
+.terminal-container {
+  background: #000000 !important;
+  border: 1px solid var(--border-card) !important;
+  border-radius: var(--radius-lg) !important;
+  box-shadow: none !important;
+}
+.terminal-header,
+.terminal-quick-bar,
+.terminal-input-bar {
+  background: var(--bg-card) !important;
+  border-color: var(--border-card) !important;
+}
+.terminal-title,
+.terminal-line-cmd {
+  color: var(--accent-amber) !important;
+}
+.terminal-quick-chip {
+  background: #0c0e12 !important;
+  border-color: var(--border-card) !important;
+  color: var(--text-secondary) !important;
+  border-radius: 999px !important;
+}
+.terminal-quick-chip:hover {
+  background: rgba(255, 159, 10, 0.16) !important;
+  color: var(--accent-amber) !important;
+  border-color: var(--border-accent) !important;
+}
+
+/* Toast */
+#toast {
+  background: var(--bg-card) !important;
+  border: 1px solid var(--border-accent) !important;
+  color: var(--text-primary) !important;
+  border-radius: 16px !important;
+}
+#toast-bar {
+  background: var(--accent-amber) !important;
+}
+
+/* Night Red Toggle Pill */
+.rsd-theme-toggle {
+  background: var(--bg-card) !important;
+  color: var(--accent-amber) !important;
+  border: 1px solid var(--border-accent) !important;
+  border-radius: 999px !important;
+  padding: 6px 12px !important;
+  font-size: 12px !important;
+  font-weight: 700 !important;
+  cursor: pointer;
+  transition: all 0.15s;
+}
+.rsd-theme-toggle:hover {
+  background: rgba(255, 159, 10, 0.16) !important;
+}
+html[data-rsd-theme="red"] .rsd-theme-toggle {
+  background: rgba(232, 38, 38, 0.18) !important;
+  color: #e82626 !important;
+  border-color: rgba(232, 38, 38, 0.55) !important;
+}

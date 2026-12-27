@@ -1,9 +1,9 @@
 {
-  "version": "v2.8.0",
+  "version": "v2.8.1",
   "version_code": 20261227,
   "release_date": "2026-12-27",
-  "tarball_size_bytes": 3267797,
-  "title": "v2.8.0 StandByRSD 全中文 30FPS 界面 + 5 套待机模板 + layout_p0 热重载 + MCP 服务端整合版",
+  "tarball_size_bytes": 3270038,
+  "title": "v2.8.1 StandByRSD 全中文 30FPS 界面 + 5 套待机模板 + layout_p0 热重载 + MCP 服务端整合版",
   "changelog": "1. StandByRSD 全中文 30FPS 原生替换引擎：抗锯齿中文矢量点阵字库、经典黑/夜间红双主题与 30FPS 顺滑翻页动画\n2. 5 套可切换待机画面模板：世界地图（含实时晨昏线）、自定义照片（支持 8080 网页 480x480 裁剪上传）、数字时钟、方形表盘、时钟日历\n3. 打通可视化排版编辑器（layout_p0.json 热重载）：保存后 1 秒内自动生效，并保留经典四宫格综合卡片页与 HA 空调/窗帘/风扇/除湿/场景/媒体专精页\n4. 新增 8080 网页待机设置页（/standby_settings.html）与配置热重载，支持随时更换模板、城市、护眼模式与自定义照片\n5. 内置零常驻 MCP Streamable HTTP 服务端（/cgi-bin/mcp_cgi）与摄像头查看/设置模块（cam_view + cam_cgi）\n6. 修复 safe_png_recv 分包边界、cam_cgi 安全加固与 post_init.sh SIGSTOP 冻结防抢屏看门狗",
   "tarball_url": "https://raw.githubusercontent.com/vvlang/AqaraS1E-Custom-GUI/main/release/s1e_custom_gui_latest.tar.gz",
   "tarball_sha256_url": "https://raw.githubusercontent.com/vvlang/AqaraS1E-Custom-GUI/main/release/s1e_custom_gui_latest.tar.gz.sha256",

@@ -6,16 +6,28 @@
 <title>StandByRSD 待机画面与模板设置 — Aqara S1E</title>
 <style>
   :root {
-    --bg: #0b0d12;
-    --card: #151922;
-    --card-hover: #1c2230;
-    --border: #262e3d;
-    --text: #f3f5f8;
-    --muted: #8b95a7;
+    --bg: #000000;
+    --card: #14161b;
+    --card-hover: #1c1f27;
+    --border: #2a2e38;
+    --text: #f5f7fa;
+    --muted: #8e95a2;
     --accent: #ff9f0a;
-    --cyan: #38bdf8;
+    --cyan: #ff9f0a;
     --ok: #30d158;
     --err: #ff453a;
+  }
+  html[data-rsd-theme="red"] {
+    --bg: #000000;
+    --card: #1a0606;
+    --card-hover: #260909;
+    --border: #3c1010;
+    --text: #e82626;
+    --muted: #961a1a;
+    --accent: #e82626;
+    --cyan: #e82626;
+    --ok: #c92020;
+    --err: #ff3b30;
   }
   * { box-sizing: border-box; }
   body {
@@ -31,11 +43,14 @@
   }
   .topbar h1 { margin: 0; font-size: 20px; font-weight: 600; display: flex; align-items: center; gap: 8px; }
   .back-btn {
-    text-decoration: none; color: var(--cyan);
-    background: rgba(56,189,248,0.12); border: 1px solid rgba(56,189,248,0.3);
-    padding: 7px 14px; border-radius: 10px; font-size: 13px; font-weight: 500;
+    text-decoration: none; color: var(--accent);
+    background: rgba(255,159,10,0.12); border: 1px solid rgba(255,159,10,0.35);
+    padding: 7px 14px; border-radius: 999px; font-size: 13px; font-weight: 600;
   }
-  .back-btn:hover { background: rgba(56,189,248,0.2); }
+  .back-btn:hover { background: rgba(255,159,10,0.22); }
+  html[data-rsd-theme="red"] .back-btn {
+    background: rgba(232,38,38,0.14); border-color: rgba(232,38,38,0.45);
+  }
   .section {
     background: var(--card); border: 1px solid var(--border);
     border-radius: 16px; padding: 18px; margin-bottom: 16px;
@@ -83,9 +98,9 @@
   }
   button.primary:hover { filter: brightness(1.08); }
   button.secondary {
-    background: rgba(56,189,248,0.14); color: var(--cyan);
-    border: 1px solid rgba(56,189,248,0.35); border-radius: 10px;
-    padding: 10px 16px; font-size: 13px; font-weight: 500; cursor: pointer;
+    background: rgba(255,159,10,0.14); color: var(--accent);
+    border: 1px solid rgba(255,159,10,0.35); border-radius: 999px;
+    padding: 10px 16px; font-size: 13px; font-weight: 600; cursor: pointer;
   }
   button.danger {
     background: rgba(255,69,58,0.14); color: var(--err);
@@ -103,7 +118,10 @@
 <div class="wrap">
   <div class="topbar">
     <h1>🖼️ StandByRSD 待机画面与模板设置</h1>
-    <a class="back-btn" href="/">← 返回中控台</a>
+    <div style="display:flex;gap:8px;align-items:center">
+      <button class="back-btn" id="btnRsdTheme" type="button" style="cursor:pointer" onclick="toggleRsdTheme()">🌙 夜间红</button>
+      <a class="back-btn" href="/">← 返回中控台</a>
+    </div>
   </div>
 
   <div class="section">
@@ -330,6 +348,19 @@ document.getElementById('btnClearPhoto').addEventListener('click', async () => {
     showToast('❌ 清除失败：' + e.message, true);
   }
 });
+
+function applyRsdTheme(mode) {
+  if (mode === 'red') document.documentElement.setAttribute('data-rsd-theme', 'red');
+  else document.documentElement.removeAttribute('data-rsd-theme');
+  const b = document.getElementById('btnRsdTheme');
+  if (b) b.textContent = mode === 'red' ? '☀️ 经典黑' : '🌙 夜间红';
+}
+function toggleRsdTheme() {
+  const cur = localStorage.getItem('rsd_web_theme') === 'red' ? 'classic' : 'red';
+  localStorage.setItem('rsd_web_theme', cur);
+  applyRsdTheme(cur);
+}
+applyRsdTheme(localStorage.getItem('rsd_web_theme') || 'classic');
 
 loadConfig();
 </script>
