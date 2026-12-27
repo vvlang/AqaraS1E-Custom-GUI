@@ -48,12 +48,12 @@ typedef struct {
 } rsd_city;
 
 static const rsd_city WMAP_CITIES[] = {
-    { "SHANGHAI",  31.2f,  121.5f,  8 * 60 },
-    { "TOKYO",     35.7f,  139.7f,  9 * 60 },
-    { "MOSCOW",    55.8f,   37.6f,  3 * 60 },
-    { "LONDON",    51.5f,   -0.1f,  0 * 60 },
-    { "NEW YORK",  40.7f,  -74.0f, -5 * 60 },
-    { "SYDNEY",   -33.9f,  151.2f, 11 * 60 },
+    { "上海",   31.2f,  121.5f,  8 * 60 },
+    { "东京",   35.7f,  139.7f,  9 * 60 },
+    { "莫斯科", 55.8f,   37.6f,  3 * 60 },
+    { "伦敦",   51.5f,   -0.1f,  0 * 60 },
+    { "纽约",   40.7f,  -74.0f, -5 * 60 },
+    { "悉尼",  -33.9f,  151.2f, 11 * 60 },
 };
 
 #define WMAP_CITY_COUNT ((int)(sizeof(WMAP_CITIES) / sizeof(WMAP_CITIES[0])))

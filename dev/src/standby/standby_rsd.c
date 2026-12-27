@@ -229,11 +229,24 @@ static void sync_web_fb_stream(const uint8_t *rgb)
 }
 #endif
 
-static const char *WEEKDAYS[7] = { "SUN", "MON", "TUE", "WED", "THU", "FRI", "SAT" };
+static const char *WEEKDAYS[7] = { "周日", "周一", "周二", "周三", "周四", "周五", "周六" };
 static const char *MONTHS[12]  = {
-    "JAN", "FEB", "MAR", "APR", "MAY", "JUN",
-    "JUL", "AUG", "SEP", "OCT", "NOV", "DEC"
+    "1月", "2月", "3月", "4月", "5月", "6月",
+    "7月", "8月", "9月", "10月", "11月", "12月"
 };
+
+static const char *weather_zh(const char *cond)
+{
+    if (!cond || !*cond) return "未知";
+    if (strstr(cond, "partly")) return "多云";
+    if (strstr(cond, "rain") || strstr(cond, "pour")) return "有雨";
+    if (strstr(cond, "snow")) return "降雪";
+    if (strstr(cond, "fog")) return "有雾";
+    if (strstr(cond, "cloud")) return "阴天";
+    if (strstr(cond, "night")) return "晴夜";
+    if (strstr(cond, "sun") || strstr(cond, "clear")) return "晴朗";
+    return cond;
+}
 
 static const rsd_palette *pick_palette(int theme_mode, const struct tm *tm_now)
 {
@@ -275,8 +288,8 @@ static void render_digital(rsd_canvas *cv, const struct tm *t,
 
     gfx_clear(cv, p->bg);
 
-    snprintf(date_buf, sizeof(date_buf), "%s  %s %d",
-             WEEKDAYS[t->tm_wday % 7], MONTHS[t->tm_mon % 12], t->tm_mday);
+    snprintf(date_buf, sizeof(date_buf), "%s%d日  %s",
+             MONTHS[t->tm_mon % 12], t->tm_mday, WEEKDAYS[t->tm_wday % 7]);
     gfx_draw_text_center(cv, 240, 42, date_buf, 3, p->accent, 245);
 
     {
@@ -301,19 +314,19 @@ static void render_digital(rsd_canvas *cv, const struct tm *t,
     gfx_stroke_rrect(cv, 56.0f, 382.0f, 368.0f, 54.0f, 27.0f, 1.5f, p->border, 220);
 
     if (st->has_weather && st->has_power) {
-        snprintf(pill, sizeof(pill), "%d^C  |  %.1fW  |  %d^C CPU",
+        snprintf(pill, sizeof(pill), "%d°C  |  %.1fW  |  核心 %d°C",
                  st->weather_temp, st->power_w, st->cpu_temp_c);
     } else if (st->has_power) {
-        snprintf(pill, sizeof(pill), "POWER %.1fW  |  CPU %d^C",
+        snprintf(pill, sizeof(pill), "功率 %.1fW  |  核心 %d°C",
                  st->power_w, st->cpu_temp_c);
     } else if (st->has_weather) {
-        snprintf(pill, sizeof(pill), "WEATHER %d^C  %s",
-                 st->weather_temp, st->weather_state);
+        snprintf(pill, sizeof(pill), "天气 %d°C  %s",
+                 st->weather_temp, weather_zh(st->weather_state));
     } else {
-        snprintf(pill, sizeof(pill), "STANDBYRSD  |  %02d:%02d:%02d",
+        snprintf(pill, sizeof(pill), "StandByRSD  |  %02d:%02d:%02d",
                  t->tm_hour, t->tm_min, t->tm_sec);
     }
-    gfx_draw_text_center(cv, 240, 402, pill, 2, p->secondary, 245);
+    gfx_draw_text_center(cv, 240, 399, pill, 2, p->secondary, 245);
 
     draw_view_dots(cv, VIEW_DIGITAL, p);
 }
@@ -462,21 +475,17 @@ static void render_widgets(rsd_canvas *cv, const struct tm *t,
         gfx_draw_weather_icon(cv, st->weather_state, x0 + 54.0f, y1 + 66.0f, 58.0f,
                               p->primary, p->accent, p->card);
         if (st->has_weather) {
-            char tbuf[16], cond_up[32];
+            char tbuf[16];
             snprintf(tbuf, sizeof(tbuf), "%do", st->weather_temp);
             gfx_draw_big_string(cv, tbuf, x0 + 148.0f, y1 + 42.0f, 30.0f, 58.0f, 4.6f, 6.0f, p->primary);
-            size_t cl = strlen(st->weather_state);
-            if (cl > 12) cl = 12;
-            memcpy(cond_up, st->weather_state, cl);
-            cond_up[cl] = '\0';
-            gfx_draw_text(cv, (int)x0 + 24, (int)y1 + 138, cond_up, 2, p->secondary, 240);
+            gfx_draw_text(cv, (int)x0 + 24, (int)y1 + 134, weather_zh(st->weather_state), 2, p->secondary, 240);
             if (st->weather_humidity >= 0) {
                 char hbuf[24];
-                snprintf(hbuf, sizeof(hbuf), "HUM %d%%", st->weather_humidity);
+                snprintf(hbuf, sizeof(hbuf), "湿度 %d%%", st->weather_humidity);
                 gfx_draw_text(cv, (int)x0 + 24, (int)y1 + 166, hbuf, 2, p->accent, 235);
             }
         } else {
-            gfx_draw_text_center(cv, (int)(x0 + S * 0.5f), (int)y1 + 132, "NO HA WEATHER", 2, p->secondary, 200);
+            gfx_draw_text_center(cv, (int)(x0 + S * 0.5f), (int)y1 + 132, "暂无天气数据", 2, p->secondary, 200);
         }
     }
 
@@ -484,12 +493,12 @@ static void render_widgets(rsd_canvas *cv, const struct tm *t,
     draw_card(cv, x1, y1, S, S, p);
     {
         char pbuf[24], cbuf[24];
-        gfx_draw_text(cv, (int)x1 + 24, (int)y1 + 22, "S1E POWER", 2, p->secondary, 220);
+        gfx_draw_text(cv, (int)x1 + 24, (int)y1 + 20, "实时功率", 2, p->secondary, 220);
         if (st->has_power) snprintf(pbuf, sizeof(pbuf), "%.1fW", st->power_w);
         else snprintf(pbuf, sizeof(pbuf), "--W");
         gfx_draw_text(cv, (int)x1 + 24, (int)y1 + 52, pbuf, 4, p->primary, 255);
 
-        snprintf(cbuf, sizeof(cbuf), "CPU %d^C", st->cpu_temp_c);
+        snprintf(cbuf, sizeof(cbuf), "核心 %d°C", st->cpu_temp_c);
         gfx_draw_text(cv, (int)x1 + 24, (int)y1 + 98, cbuf, 2, p->accent, 235);
 
         for (int i = 0; i < 3; i++) {
@@ -557,16 +566,16 @@ static void render_media(rsd_canvas *cv, const struct tm *t,
         /* Prev */
         gfx_fill_rrect(cv, 64.0f, by, 96.0f, bh, 24.0f, p->bg, 230);
         gfx_stroke_rrect(cv, 64.0f, by, 96.0f, bh, 24.0f, 1.5f, p->border, 210);
-        gfx_draw_text_center(cv, 112, 381, "PREV", 2, p->primary, 235);
+        gfx_draw_text_center(cv, 112, 378, "上一曲", 2, p->primary, 235);
 
         /* Play / Pause */
         gfx_fill_rrect(cv, 178.0f, by, 124.0f, bh, 26.0f, p->accent, 245);
-        gfx_draw_text_center(cv, 240, 381, playing ? "PAUSE" : "PLAY", 2, p->bg, 255);
+        gfx_draw_text_center(cv, 240, 378, playing ? "暂停" : "播放", 2, p->bg, 255);
 
         /* Next */
         gfx_fill_rrect(cv, 320.0f, by, 96.0f, bh, 24.0f, p->bg, 230);
         gfx_stroke_rrect(cv, 320.0f, by, 96.0f, bh, 24.0f, 1.5f, p->border, 210);
-        gfx_draw_text_center(cv, 368, 381, "NEXT", 2, p->primary, 235);
+        gfx_draw_text_center(cv, 368, 378, "下一曲", 2, p->primary, 235);
     }
 
     draw_view_dots(cv, VIEW_MEDIA, p);
@@ -583,8 +592,8 @@ static void render_tiles(rsd_canvas *cv, const struct tm *t,
     char hdr[32];
 
     gfx_clear(cv, p->bg);
-    snprintf(hdr, sizeof(hdr), "HOME CONTROL  %02d:%02d", t->tm_hour, t->tm_min);
-    gfx_draw_text_center(cv, 240, 26, hdr, 2, p->secondary, 235);
+    snprintf(hdr, sizeof(hdr), "家居控制  %02d:%02d", t->tm_hour, t->tm_min);
+    gfx_draw_text_center(cv, 240, 22, hdr, 2, p->secondary, 235);
 
     for (int i = 0; i < 4; i++) {
         float x = xs[i % 2], y = ys[i / 2], w = S, h = 188.0f;
@@ -601,23 +610,23 @@ static void render_tiles(rsd_canvas *cv, const struct tm *t,
                             on ? p->bg : p->muted, 245);
 
             /* 域标签 */
-            gfx_draw_text(cv, (int)x + 80, (int)y + 41,
-                          strcmp(tl->domain, "light") == 0 ? "LIGHT" : "SWITCH",
+            gfx_draw_text(cv, (int)x + 80, (int)y + 39,
+                          strcmp(tl->domain, "light") == 0 ? "灯光" : "开关",
                           2, on ? p->bg : p->secondary, 230);
 
             /* 实体名 */
             char name[14];
             snprintf(name, sizeof(name), "%.12s", tl->label);
-            gfx_draw_text(cv, (int)x + 24, (int)y + 102, name, 2,
+            gfx_draw_text(cv, (int)x + 24, (int)y + 100, name, 2,
                           on ? p->bg : p->primary, 255);
 
-            /* ON / OFF 状态 */
-            gfx_draw_text(cv, (int)x + 24, (int)y + 140,
-                          on ? "ON" : "OFF", 3, on ? p->bg : p->secondary, 245);
+            /* 开启 / 关闭 状态 */
+            gfx_draw_text(cv, (int)x + 24, (int)y + 138,
+                          on ? "已开启" : "已关闭", 3, on ? p->bg : p->secondary, 245);
         } else {
             draw_card(cv, x, y, w, h, p);
-            gfx_draw_text_center(cv, (int)(x + w * 0.5f), (int)(y + h * 0.5f - 7),
-                                 "EMPTY", 2, p->muted, 180);
+            gfx_draw_text_center(cv, (int)(x + w * 0.5f), (int)(y + h * 0.5f - 10),
+                                 "暂无设备", 2, p->muted, 180);
         }
     }
 
@@ -730,14 +739,14 @@ static void render_controls(rsd_canvas *cv, const struct tm *t,
     char hdr[32], bbuf[24], net_line[32], mem_line[32];
     gfx_clear(cv, p->bg);
 
-    snprintf(hdr, sizeof(hdr), "CONTROL CENTER  %02d:%02d", t->tm_hour, t->tm_min);
-    gfx_draw_text_center(cv, 240, 22, hdr, 2, p->secondary, 235);
+    snprintf(hdr, sizeof(hdr), "控制中心  %02d:%02d", t->tm_hour, t->tm_min);
+    gfx_draw_text_center(cv, 240, 20, hdr, 2, p->secondary, 235);
 
     /* 1. 顶部：背光亮度条卡片 (y=56..168) */
     draw_card(cv, 20.0f, 56.0f, 440.0f, 112.0f, p);
-    gfx_draw_text(cv, 44, 76, "BACKLIGHT", 2, p->secondary, 235);
+    gfx_draw_text(cv, 44, 74, "屏幕亮度", 2, p->secondary, 235);
     snprintf(bbuf, sizeof(bbuf), "%d%%", st->backlight_pct);
-    gfx_draw_text(cv, 372, 76, bbuf, 2, p->accent, 255);
+    gfx_draw_text(cv, 376, 74, bbuf, 2, p->accent, 255);
     {
         float sx = 46.0f, sy = 128.0f, sw = 388.0f;
         float fill = sw * (float)st->backlight_pct / 100.0f;
@@ -748,38 +757,38 @@ static void render_controls(rsd_canvas *cv, const struct tm *t,
 
     /* 2. 中间双卡：主题切换 (左) + 系统/网络信息 (右) (y=184..332) */
     draw_card(cv, 20.0f, 184.0f, 212.0f, 148.0f, p);
-    gfx_draw_text(cv, 42, 206, "THEME", 2, p->secondary, 230);
+    gfx_draw_text(cv, 42, 204, "主题风格", 2, p->secondary, 230);
     {
-        const char *tn = (theme_mode == THEME_RED) ? "RED DARK" :
-                         (theme_mode == THEME_CLASSIC ? "CLASSIC" : "AUTO");
-        gfx_draw_text(cv, 42, 248, tn, 3, p->accent, 255);
-        gfx_draw_text(cv, 42, 294, "TAP TO CYCLE", 2, p->muted, 220);
+        const char *tn = (theme_mode == THEME_RED) ? "夜间红" :
+                         (theme_mode == THEME_CLASSIC ? "经典黑" : "自动切换");
+        gfx_draw_text(cv, 42, 244, tn, 3, p->accent, 255);
+        gfx_draw_text(cv, 42, 294, "点击切换主题", 2, p->muted, 220);
     }
 
     draw_card(cv, 248.0f, 184.0f, 212.0f, 148.0f, p);
-    gfx_draw_text(cv, 270, 206, "SYSTEM", 2, p->secondary, 230);
-    snprintf(net_line, sizeof(net_line), "%.14s", st->ip_addr[0] ? st->ip_addr : "OFFLINE");
-    gfx_draw_text(cv, 270, 242, net_line, 2, p->primary, 250);
-    snprintf(mem_line, sizeof(mem_line), "RAM %dM  %d^C", st->mem_avail_mb, st->cpu_temp_c);
-    gfx_draw_text(cv, 270, 272, mem_line, 2, p->accent, 235);
-    gfx_draw_text(cv, 270, 300, st->wifi_ssid[0] ? st->wifi_ssid : "WIFI", 2, p->muted, 220);
+    gfx_draw_text(cv, 270, 204, "系统状态", 2, p->secondary, 230);
+    snprintf(net_line, sizeof(net_line), "%.14s", st->ip_addr[0] ? st->ip_addr : "离线");
+    gfx_draw_text(cv, 270, 240, net_line, 2, p->primary, 250);
+    snprintf(mem_line, sizeof(mem_line), "内存%dM %d°C", st->mem_avail_mb, st->cpu_temp_c);
+    gfx_draw_text(cv, 270, 270, mem_line, 2, p->accent, 235);
+    gfx_draw_text(cv, 270, 300, st->wifi_ssid[0] ? st->wifi_ssid : "无线网络", 2, p->muted, 220);
 
-    /* 3. 底部三键：BEEP / REBOOT(双击确认) / NATIVE(深层兜底) (y=348..452) */
+    /* 3. 底部三键：蜂鸣 / 重启(双击确认) / 系统设置 (y=348..452) */
     draw_card(cv, 20.0f, 348.0f, 136.0f, 104.0f, p);
-    gfx_draw_text_center(cv, 88, 384, "BEEP", 2, p->primary, 245);
-    gfx_draw_text_center(cv, 88, 414, "TEST", 2, p->muted, 210);
+    gfx_draw_text_center(cv, 88, 380, "提示音", 2, p->primary, 245);
+    gfx_draw_text_center(cv, 88, 412, "点击测试", 2, p->muted, 210);
 
     gfx_fill_rrect(cv, 172.0f, 348.0f, 136.0f, 104.0f, 32.0f,
                    reboot_armed ? p->alert : p->card, reboot_armed ? 235 : 255);
     gfx_stroke_rrect(cv, 172.0f, 348.0f, 136.0f, 104.0f, 32.0f, 1.6f, p->alert, 220);
-    gfx_draw_text_center(cv, 240, 384, reboot_armed ? "CONFIRM" : "REBOOT", 2,
+    gfx_draw_text_center(cv, 240, 380, reboot_armed ? "确认重启" : "重启设备", 2,
                          reboot_armed ? p->bg : p->alert, 255);
-    gfx_draw_text_center(cv, 240, 414, reboot_armed ? "TAP AGAIN" : "SYSTEM", 2,
+    gfx_draw_text_center(cv, 240, 412, reboot_armed ? "再次点击" : "安全重启", 2,
                          reboot_armed ? p->bg : p->muted, 220);
 
     draw_card(cv, 324.0f, 348.0f, 136.0f, 104.0f, p);
-    gfx_draw_text_center(cv, 392, 384, "SETTINGS", 2, p->accent, 250);
-    gfx_draw_text_center(cv, 392, 414, "CONFIG", 2, p->muted, 210);
+    gfx_draw_text_center(cv, 392, 380, "系统设置", 2, p->accent, 250);
+    gfx_draw_text_center(cv, 392, 412, "配网/HK", 2, p->muted, 210);
 }
 
 /* ======================== View 6: StandByRSD 设置页 ======================== */
@@ -787,18 +796,18 @@ static void render_controls(rsd_canvas *cv, const struct tm *t,
 static const char *view_short_name(int v)
 {
     switch (v) {
-    case VIEW_DIGITAL:  return "DIGITAL";
-    case VIEW_ANALOGUE: return "ANALOGUE";
-    case VIEW_WORLD:    return "WORLD";
-    case VIEW_WIDGETS:  return "WIDGETS";
-    case VIEW_TILES:    return "TILES";
-    case VIEW_CLIMATE:  return "CLIMATE";
-    case VIEW_COVER:    return "COVER";
-    case VIEW_FAN:      return "FAN";
-    case VIEW_HUM:      return "HUMIDITY";
-    case VIEW_SCENES:   return "SCENES";
-    case VIEW_MEDIA:    return "MEDIA";
-    default:            return "WORLD";
+    case VIEW_DIGITAL:  return "数字时钟";
+    case VIEW_ANALOGUE: return "方形表盘";
+    case VIEW_WORLD:    return "世界时钟";
+    case VIEW_WIDGETS:  return "双栏卡片";
+    case VIEW_TILES:    return "灯光开关";
+    case VIEW_CLIMATE:  return "空调温控";
+    case VIEW_COVER:    return "智能窗帘";
+    case VIEW_FAN:      return "智能风扇";
+    case VIEW_HUM:      return "除湿加湿";
+    case VIEW_SCENES:   return "智能场景";
+    case VIEW_MEDIA:    return "媒体播放";
+    default:            return "世界时钟";
     }
 }
 

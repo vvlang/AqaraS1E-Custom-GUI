@@ -19,12 +19,12 @@ static void draw_top_bar(rsd_canvas *cv, const char *title, const struct tm *t,
     /* 左上 BACK 胶囊 */
     gfx_fill_rrect(cv, 18.0f, 14.0f, 88.0f, 34.0f, 17.0f, p->card, 255);
     gfx_stroke_rrect(cv, 18.0f, 14.0f, 88.0f, 34.0f, 17.0f, 1.3f, p->border, 220);
-    gfx_draw_text_center(cv, 62, 24, "BACK", 2, p->primary, 245);
+    gfx_draw_text_center(cv, 62, 22, "返回", 2, p->primary, 245);
 
-    gfx_draw_text_center(cv, 244, 24, title, 2, p->primary, 245);
+    gfx_draw_text_center(cv, 244, 22, title, 2, p->primary, 245);
 
     snprintf(tbuf, sizeof(tbuf), "%02d:%02d", t->tm_hour, t->tm_min);
-    gfx_draw_text(cv, 398, 24, tbuf, 2, p->secondary, 220);
+    gfx_draw_text(cv, 398, 22, tbuf, 2, p->secondary, 220);
 }
 
 /* 4x2 设置网格单元格（带圆角彩色图标徽章 + 主标题 + 状态副标题） */
@@ -53,130 +53,125 @@ static void render_grid(rsd_canvas *cv, const struct tm *t,
                         int default_view, int theme, int beep_on,
                         const rsd_palette *p)
 {
-    char sub[24];
-    draw_top_bar(cv, "SETTINGS", t, p);
+    char sub[32];
+    draw_top_bar(cv, "系统设置", t, p);
 
     /* 0: HomeKit */
-    draw_grid_tile(cv, 0, "HOMEKIT",
-                   st->hk_paired ? "PAIRED >" : (st->hk_running ? "READY >" : "OFF >"),
+    draw_grid_tile(cv, 0, "HomeKit",
+                   st->hk_paired ? "已配对 >" : (st->hk_running ? "待配对 >" : "未启动 >"),
                    "HK", p->alert, p);
 
-    /* 1: Cloud Mode (Aqara AIOT / Mijia MIOT) */
-    draw_grid_tile(cv, 1, "CLOUD",
-                   strcmp(st->cloud_mode, "aiot") == 0 ? "AQARA AIOT" : "MIJIA MIOT",
-                   "CL", p->cool, p);
+    /* 1: 云端模式 */
+    draw_grid_tile(cv, 1, "云端模式",
+                   strcmp(st->cloud_mode, "aiot") == 0 ? "绿米 AIoT" : "米家 MIoT",
+                   "云", p->cool, p);
 
-    /* 2: Wi-Fi & Network */
-    snprintf(sub, sizeof(sub), "%.10s >", st->wifi_ssid[0] ? st->wifi_ssid : "WIFI");
-    draw_grid_tile(cv, 2, "WIFI NET", sub, "WF", p->ok, p);
+    /* 2: 网络与配网 */
+    snprintf(sub, sizeof(sub), "%.10s >", st->wifi_ssid[0] ? st->wifi_ssid : "未连接");
+    draw_grid_tile(cv, 2, "网络设置", sub, "网", p->ok, p);
 
     /* 3: Home Assistant */
-    draw_grid_tile(cv, 3, "HA SYNC",
-                   st->ha_host[0] ? "ONLINE" : "OFFLINE",
+    draw_grid_tile(cv, 3, "HA 同步",
+                   st->ha_host[0] ? "在线刷新" : "未配置",
                    "HA", p->accent, p);
 
-    /* 4: Default Home View */
+    /* 4: 默认主表盘 */
     {
-        const char *vn = ctx->view_name_fn ? ctx->view_name_fn(default_view) : "WORLD";
-        draw_grid_tile(cv, 4, "HOME VIEW", vn, "UI", p->accent, p);
+        const char *vn = ctx->view_name_fn ? ctx->view_name_fn(default_view) : "世界时钟";
+        draw_grid_tile(cv, 4, "默认首页", vn, "屏", p->accent, p);
     }
 
-    /* 5: Night Mode */
-    draw_grid_tile(cv, 5, "NIGHT RED",
-                   theme == 2 ? "22-07 AUTO" : (theme == 1 ? "ALWAYS ON" : "CLASSIC"),
-                   "NM", p->alert, p);
+    /* 5: 夜间红模式 */
+    draw_grid_tile(cv, 5, "夜间护眼",
+                   theme == 2 ? "22-07自动" : (theme == 1 ? "始终开启" : "经典黑"),
+                   "夜", p->alert, p);
 
-    /* 6: Touch Sound */
-    draw_grid_tile(cv, 6, "SOUND",
-                   beep_on ? "BEEP ON" : "MUTED",
-                   "BP", p->ok, p);
+    /* 6: 触控提示音 */
+    draw_grid_tile(cv, 6, "触控音效",
+                   beep_on ? "已开启" : "已静音",
+                   "音", p->ok, p);
 
-    /* 7: Power / Sleep / Reboot */
-    draw_grid_tile(cv, 7, "POWER", "SLEEP/RBT >", "PW", p->secondary, p);
+    /* 7: 电源与重启 */
+    draw_grid_tile(cv, 7, "电源管理", "息屏/重启 >", "电", p->secondary, p);
 }
 
 static void render_homekit_sub(rsd_canvas *cv, const struct tm *t,
                                const rsd_state *st, const rsd_set_ctx *ctx,
                                const rsd_palette *p)
 {
-    draw_top_bar(cv, "HOMEKIT", t, p);
+    draw_top_bar(cv, "HomeKit 设置", t, p);
 
     scard(cv, 20.0f, 66.0f, 440.0f, 264.0f, 34.0f, p);
     gfx_fill_rrect(cv, 44.0f, 92.0f, 64.0f, 64.0f, 18.0f, p->alert, 230);
-    gfx_draw_text_center(cv, 76, 114, "HK", 3, p->bg, 255);
+    gfx_draw_text_center(cv, 76, 112, "HK", 3, p->bg, 255);
 
-    gfx_draw_text(cv, 128, 98, "APPLE HOMEKIT", 2, p->primary, 255);
-    gfx_draw_text(cv, 128, 128, st->hk_paired ? "STATUS: PAIRED" : "STATUS: READY TO PAIR",
+    gfx_draw_text(cv, 128, 96, "Apple HomeKit", 2, p->primary, 255);
+    gfx_draw_text(cv, 128, 128, st->hk_paired ? "状态：已配对" : "状态：等待配对",
                   2, st->hk_paired ? p->ok : p->accent, 245);
 
-    gfx_draw_text(cv, 44, 188, st->hk_running ? "DAEMON: HA_MASTER RUNNING" : "DAEMON: STOPPED",
+    gfx_draw_text(cv, 44, 186, st->hk_running ? "守护进程：ha_master 运行中" : "守护进程：已停止",
                   2, p->secondary, 235);
-    gfx_draw_text(cv, 44, 222, "STORAGE: /DATA/STORAGE/HAP", 2, p->muted, 220);
-    gfx_draw_text(cv, 44, 260, "SCAN DEVICE QR IN APPLE HOME", 2, p->secondary, 220);
-    gfx_draw_text(cv, 44, 290, "RESET CLEARS PAIRING KEYS", 2, p->muted, 210);
+    gfx_draw_text(cv, 44, 220, "配对存储：/data/storage/hap", 2, p->muted, 220);
+    gfx_draw_text(cv, 44, 256, "请在苹果「家庭」App 扫描机身二维码", 2, p->secondary, 225);
+    gfx_draw_text(cv, 44, 288, "重置将清除当前配对密钥并重启服务", 2, p->muted, 210);
 
-    /* 底部双击确认重置按钮 (y=354..450) */
     gfx_fill_rrect(cv, 20.0f, 354.0f, 440.0f, 96.0f, 30.0f,
                    ctx->confirm_arm ? p->alert : p->card,
                    ctx->confirm_arm ? 240 : 255);
     gfx_stroke_rrect(cv, 20.0f, 354.0f, 440.0f, 96.0f, 30.0f, 1.8f, p->alert, 230);
     gfx_draw_text_center(cv, 240, 392,
-                         ctx->confirm_arm ? "TAP AGAIN TO RESET HOMEKIT" : "RESET HOMEKIT PAIRING",
+                         ctx->confirm_arm ? "再次点击确认重置 HomeKit" : "重置 HomeKit 配对",
                          2, ctx->confirm_arm ? p->bg : p->alert, 255);
 }
 
 static void render_network_sub(rsd_canvas *cv, const struct tm *t,
                                const rsd_state *st, const rsd_palette *p)
 {
-    char line[48];
-    draw_top_bar(cv, "WIFI & NET", t, p);
+    char line[64];
+    draw_top_bar(cv, "网络与配网", t, p);
 
     scard(cv, 20.0f, 66.0f, 440.0f, 264.0f, 34.0f, p);
-    snprintf(line, sizeof(line), "SSID: %.20s", st->wifi_ssid[0] ? st->wifi_ssid : "DISCONNECTED");
-    gfx_draw_text(cv, 44, 94, line, 2, p->primary, 255);
+    snprintf(line, sizeof(line), "无线网络：%.20s", st->wifi_ssid[0] ? st->wifi_ssid : "未连接");
+    gfx_draw_text(cv, 42, 92, line, 2, p->primary, 255);
 
-    snprintf(line, sizeof(line), "IP  : %.20s", st->ip_addr[0] ? st->ip_addr : "0.0.0.0");
-    gfx_draw_text(cv, 44, 130, line, 2, p->ok, 250);
+    snprintf(line, sizeof(line), "本机 IP：%.20s", st->ip_addr[0] ? st->ip_addr : "0.0.0.0");
+    gfx_draw_text(cv, 42, 128, line, 2, p->ok, 250);
 
-    snprintf(line, sizeof(line), "MAC : %.20s", st->mac_addr[0] ? st->mac_addr : "N/A");
-    gfx_draw_text(cv, 44, 166, line, 2, p->secondary, 235);
+    snprintf(line, sizeof(line), "MAC 地址：%.20s", st->mac_addr[0] ? st->mac_addr : "未知");
+    gfx_draw_text(cv, 42, 164, line, 2, p->secondary, 235);
 
-    snprintf(line, sizeof(line), "HA  : %.22s", st->ha_host[0] ? st->ha_host : "NOT SET");
-    gfx_draw_text(cv, 44, 202, line, 2, p->accent, 240);
+    snprintf(line, sizeof(line), "HA 服务：%.22s", st->ha_host[0] ? st->ha_host : "未配置");
+    gfx_draw_text(cv, 42, 200, line, 2, p->accent, 240);
 
-    gfx_draw_text(cv, 44, 244, "WEB : HTTP://<IP>:8080/", 2, p->muted, 225);
-    gfx_draw_text(cv, 44, 276, "MCP : /CGI-BIN/MCP_CGI", 2, p->muted, 225);
+    gfx_draw_text(cv, 42, 242, "网页控制台：http://<IP>:8080/", 2, p->muted, 225);
+    gfx_draw_text(cv, 42, 276, "MCP 接口：/cgi-bin/mcp_cgi", 2, p->muted, 225);
 
-    /* 底部按钮：重连 Wi-Fi */
     gfx_fill_rrect(cv, 20.0f, 354.0f, 440.0f, 96.0f, 30.0f, p->accent, 235);
-    gfx_draw_text_center(cv, 240, 392, "RECONNECT WIFI", 3, p->bg, 255);
+    gfx_draw_text_center(cv, 240, 388, "重新连接 Wi-Fi", 3, p->bg, 255);
 }
 
 static void render_power_sub(rsd_canvas *cv, const struct tm *t,
                              const rsd_set_ctx *ctx, const rsd_palette *p)
 {
-    draw_top_bar(cv, "POWER", t, p);
+    draw_top_bar(cv, "电源管理", t, p);
 
-    /* 1. SLEEP (y=76..184) */
     scard(cv, 24.0f, 76.0f, 432.0f, 108.0f, 32.0f, p);
-    gfx_draw_text_center(cv, 240, 112, "SLEEP SCREEN", 3, p->primary, 255);
-    gfx_draw_text_center(cv, 240, 148, "TAP ANYWHERE TO WAKE", 2, p->muted, 220);
+    gfx_draw_text_center(cv, 240, 108, "立即息屏", 3, p->primary, 255);
+    gfx_draw_text_center(cv, 240, 148, "轻触屏幕任意位置唤醒", 2, p->muted, 220);
 
-    /* 2. SYNC HA (y=204..312) */
     scard(cv, 24.0f, 204.0f, 432.0f, 108.0f, 32.0f, p);
-    gfx_draw_text_center(cv, 240, 240, "REFRESH HA DATA", 3, p->accent, 255);
-    gfx_draw_text_center(cv, 240, 276, "RELOAD ALL ENTITIES", 2, p->muted, 220);
+    gfx_draw_text_center(cv, 240, 236, "刷新 HA 实体", 3, p->accent, 255);
+    gfx_draw_text_center(cv, 240, 276, "重新拉取所有智能设备状态", 2, p->muted, 220);
 
-    /* 3. REBOOT (y=332..444) */
     gfx_fill_rrect(cv, 24.0f, 332.0f, 432.0f, 112.0f, 32.0f,
                    ctx->confirm_arm ? p->alert : p->card,
                    ctx->confirm_arm ? 240 : 255);
     gfx_stroke_rrect(cv, 24.0f, 332.0f, 432.0f, 112.0f, 32.0f, 1.8f, p->alert, 230);
-    gfx_draw_text_center(cv, 240, 370,
-                         ctx->confirm_arm ? "CONFIRM REBOOT" : "REBOOT S1E",
+    gfx_draw_text_center(cv, 240, 366,
+                         ctx->confirm_arm ? "再次点击确认重启" : "重启 S1E 开关",
                          3, ctx->confirm_arm ? p->bg : p->alert, 255);
     gfx_draw_text_center(cv, 240, 408,
-                         ctx->confirm_arm ? "TAP AGAIN NOW" : "SAFE SYSTEM RESTART",
+                         ctx->confirm_arm ? "系统将立即安全重启" : "双击防误触安全重启",
                          2, ctx->confirm_arm ? p->bg : p->muted, 220);
 }
 

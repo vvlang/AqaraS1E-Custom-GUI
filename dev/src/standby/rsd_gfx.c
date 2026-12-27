@@ -1,4 +1,5 @@
 #include "rsd_gfx.h"
+#include "rsd_font_zh.h"
 
 #include <ctype.h>
 #include <math.h>
@@ -290,85 +291,143 @@ void gfx_draw_big_string(rsd_canvas *cv, const char *s, float cx, float y,
     }
 }
 
-/* ---------------- 5x7 清晰 ASCII 点阵字体 ---------------- */
+/* ---------------- UTF-8 抗锯齿中英文字库渲染（Hiragino Sans GB） ---------------- */
 
-static const uint8_t *font5x7(char c)
+static uint32_t utf8_next(const char **sp)
 {
-    static const uint8_t sp[5] = {0,0,0,0,0};
-    static const uint8_t digits[10][5] = {
-        {0x3E,0x51,0x49,0x45,0x3E}, {0x00,0x42,0x7F,0x40,0x00},
-        {0x42,0x61,0x51,0x49,0x46}, {0x21,0x41,0x45,0x4B,0x31},
-        {0x18,0x14,0x12,0x7F,0x10}, {0x27,0x45,0x45,0x45,0x39},
-        {0x3C,0x4A,0x49,0x49,0x30}, {0x01,0x71,0x09,0x05,0x03},
-        {0x36,0x49,0x49,0x49,0x36}, {0x06,0x49,0x49,0x29,0x1E}
-    };
-    static const uint8_t upper[26][5] = {
-        {0x7E,0x11,0x11,0x11,0x7E}, {0x7F,0x49,0x49,0x49,0x36},
-        {0x3E,0x41,0x41,0x41,0x22}, {0x7F,0x41,0x41,0x22,0x1C},
-        {0x7F,0x49,0x49,0x49,0x41}, {0x7F,0x09,0x09,0x09,0x01},
-        {0x3E,0x41,0x49,0x49,0x7A}, {0x7F,0x08,0x08,0x08,0x7F},
-        {0x00,0x41,0x7F,0x41,0x00}, {0x20,0x40,0x41,0x3F,0x01},
-        {0x7F,0x08,0x14,0x22,0x41}, {0x7F,0x40,0x40,0x40,0x40},
-        {0x7F,0x02,0x0C,0x02,0x7F}, {0x7F,0x04,0x08,0x10,0x7F},
-        {0x3E,0x41,0x41,0x41,0x3E}, {0x7F,0x09,0x09,0x09,0x06},
-        {0x3E,0x41,0x51,0x21,0x5E}, {0x7F,0x09,0x19,0x29,0x46},
-        {0x46,0x49,0x49,0x49,0x31}, {0x01,0x01,0x7F,0x01,0x01},
-        {0x3F,0x40,0x40,0x40,0x3F}, {0x1F,0x20,0x40,0x20,0x1F},
-        {0x3F,0x40,0x38,0x40,0x3F}, {0x63,0x14,0x08,0x14,0x63},
-        {0x07,0x08,0x70,0x08,0x07}, {0x61,0x51,0x49,0x45,0x43}
-    };
-    static const uint8_t sym_colon[5] = {0x00,0x36,0x36,0x00,0x00};
-    static const uint8_t sym_dot[5]   = {0x00,0x60,0x60,0x00,0x00};
-    static const uint8_t sym_dash[5]  = {0x08,0x08,0x08,0x08,0x08};
-    static const uint8_t sym_slash[5] = {0x20,0x10,0x08,0x04,0x02};
-    static const uint8_t sym_pct[5]   = {0x23,0x13,0x08,0x64,0x62};
-    static const uint8_t sym_deg[5]   = {0x00,0x06,0x09,0x06,0x00};
-    static const uint8_t sym_comma[5] = {0x00,0x50,0x30,0x00,0x00};
-    static const uint8_t sym_pipe[5]  = {0x00,0x00,0x7F,0x00,0x00};
-    static const uint8_t sym_plus[5]  = {0x08,0x08,0x3E,0x08,0x08};
-
-    if (c >= '0' && c <= '9') return digits[c - '0'];
-    if (c >= 'A' && c <= 'Z') return upper[c - 'A'];
-    if (c >= 'a' && c <= 'z') return upper[c - 'a'];
-    switch (c) {
-    case ':': return sym_colon;
-    case '.': return sym_dot;
-    case '-': return sym_dash;
-    case '/': return sym_slash;
-    case '%': return sym_pct;
-    case '^': return sym_deg;   /* 用 '^' 表示度数符号 ° */
-    case ',': return sym_comma;
-    case '|': return sym_pipe;
-    case '+': return sym_plus;
-    default:  return sp;
+    const unsigned char *s = (const unsigned char *)*sp;
+    uint32_t cp;
+    if (*s == 0) return 0;
+    if (*s < 0x80) {
+        cp = *s;
+        *sp += 1;
+        if (cp == '^') cp = 0x00B0u; /* 兼容 '^' -> '°' */
+        return cp;
+    } else if ((*s & 0xE0) == 0xC0 && s[1]) {
+        cp = ((uint32_t)(s[0] & 0x1F) << 6) | (uint32_t)(s[1] & 0x3F);
+        *sp += 2;
+        return cp;
+    } else if ((*s & 0xF0) == 0xE0 && s[1] && s[2]) {
+        cp = ((uint32_t)(s[0] & 0x0F) << 12) |
+             ((uint32_t)(s[1] & 0x3F) << 6) |
+             (uint32_t)(s[2] & 0x3F);
+        *sp += 3;
+        return cp;
+    } else if ((*s & 0xF8) == 0xF0 && s[1] && s[2] && s[3]) {
+        cp = ((uint32_t)(s[0] & 0x07) << 18) |
+             ((uint32_t)(s[1] & 0x3F) << 12) |
+             ((uint32_t)(s[2] & 0x3F) << 6) |
+             (uint32_t)(s[3] & 0x3F);
+        *sp += 4;
+        return cp;
     }
+    *sp += 1;
+    return '?';
+}
+
+static const rsd_glyph *find_glyph(uint32_t cp)
+{
+    int lo = 0, hi = RSD_FONT_COUNT - 1;
+    while (lo <= hi) {
+        int mid = (lo + hi) >> 1;
+        uint32_t cur = RSD_GLYPHS[mid].cp;
+        if (cur == cp) return &RSD_GLYPHS[mid];
+        if (cur < cp) lo = mid + 1;
+        else hi = mid - 1;
+    }
+    return NULL;
+}
+
+static float scale_factor(int scale)
+{
+    switch (scale) {
+    case 1:  return 0.75f;
+    case 2:  return 1.00f;
+    case 3:  return 1.32f;
+    case 4:  return 1.72f;
+    default: return scale > 4 ? 2.0f : 1.0f;
+    }
+}
+
+static inline uint8_t glyph_px4(const rsd_glyph *g, int x, int y)
+{
+    if (x < 0 || y < 0 || x >= g->w || y >= g->h) return 0;
+    uint32_t idx = (uint32_t)y * (uint32_t)g->w + (uint32_t)x;
+    uint8_t byte = RSD_FONT_DATA[g->off + (idx >> 1)];
+    uint8_t v4 = (idx & 1u) ? (byte & 0x0Fu) : (byte >> 4);
+    return (uint8_t)(v4 * 17u); /* 0..15 -> 0..255 */
 }
 
 int gfx_text_width(const char *s, int scale)
 {
-    int len = (int)strlen(s);
-    if (len <= 0) return 0;
-    return len * 6 * scale - scale;
+    float k = scale_factor(scale);
+    float total = 0.0f;
+    while (*s) {
+        uint32_t cp = utf8_next(&s);
+        const rsd_glyph *g = find_glyph(cp);
+        if (!g) g = find_glyph('?');
+        total += (g ? (float)g->adv : 10.0f) * k;
+    }
+    return (int)(total + 0.5f);
 }
 
 void gfx_draw_text(rsd_canvas *cv, int x, int y, const char *s,
                    int scale, rsd_rgb col, uint8_t alpha)
 {
-    int cx = x;
-    for (; *s; s++) {
-        const uint8_t *g = font5x7(*s);
-        for (int col_i = 0; col_i < 5; col_i++) {
-            uint8_t bits = g[col_i];
-            for (int row_i = 0; row_i < 7; row_i++) {
-                if (bits & (1u << row_i)) {
-                    for (int dy = 0; dy < scale; dy++)
-                        for (int dx = 0; dx < scale; dx++)
-                            gfx_blend_px(cv, cx + col_i * scale + dx,
-                                         y + row_i * scale + dy, col, alpha);
+    float k = scale_factor(scale);
+    float cx = (float)x;
+    /* 垂直微调使基线与原 5x7 坐标对齐 */
+    float base_y = (float)y - 3.0f * k;
+
+    while (*s) {
+        uint32_t cp = utf8_next(&s);
+        const rsd_glyph *g = find_glyph(cp);
+        if (!g) g = find_glyph('?');
+        if (!g) continue;
+
+        if (g->w > 0 && g->h > 0) {
+            if (scale == 2) {
+                /* 1:1 原生 20px 零缩放，最锐利 */
+                int ox = (int)(cx + 0.5f) + g->xoff;
+                int oy = (int)(base_y + 0.5f) + g->yoff;
+                for (int gy = 0; gy < g->h; gy++) {
+                    for (int gx = 0; gx < g->w; gx++) {
+                        uint8_t ga = glyph_px4(g, gx, gy);
+                        if (ga) {
+                            uint8_t a = (uint8_t)(((unsigned)ga * alpha + 127u) / 255u);
+                            gfx_blend_px(cv, ox + gx, oy + gy, col, a);
+                        }
+                    }
+                }
+            } else {
+                /* 双线性平滑缩放 */
+                int dw = (int)ceilf((float)g->w * k);
+                int dh = (int)ceilf((float)g->h * k);
+                int ox = (int)(cx + (float)g->xoff * k + 0.5f);
+                int oy = (int)(base_y + (float)g->yoff * k + 0.5f);
+                for (int dy = 0; dy < dh; dy++) {
+                    float fy = ((float)dy + 0.5f) / k - 0.5f;
+                    int y0 = (int)floorf(fy);
+                    float ty = fy - (float)y0;
+                    for (int dx = 0; dx < dw; dx++) {
+                        float fx = ((float)dx + 0.5f) / k - 0.5f;
+                        int x0 = (int)floorf(fx);
+                        float tx = fx - (float)x0;
+                        float v00 = (float)glyph_px4(g, x0,     y0);
+                        float v10 = (float)glyph_px4(g, x0 + 1, y0);
+                        float v01 = (float)glyph_px4(g, x0,     y0 + 1);
+                        float v11 = (float)glyph_px4(g, x0 + 1, y0 + 1);
+                        float v = (v00 * (1.0f - tx) + v10 * tx) * (1.0f - ty) +
+                                  (v01 * (1.0f - tx) + v11 * tx) * ty;
+                        if (v > 1.0f) {
+                            uint8_t a = (uint8_t)((v * (float)alpha + 127.0f) / 255.0f);
+                            gfx_blend_px(cv, ox + dx, oy + dy, col, a);
+                        }
+                    }
                 }
             }
         }
-        cx += 6 * scale;
+        cx += (float)g->adv * k;
     }
 }
 

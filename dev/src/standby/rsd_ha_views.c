@@ -36,7 +36,7 @@ void rsd_render_climate(rsd_canvas *cv, const struct tm *t,
     rsd_rgb active_col = is_cool ? p->cool : (is_heat ? p->alert : (is_dry ? p->accent : p->muted));
 
     gfx_clear(cv, p->bg);
-    draw_header(cv, cl->label[0] ? cl->label : "CLIMATE", t, p);
+    draw_header(cv, "空调温控", t, p);
 
     /* 主温控卡片 (y=58..336) */
     card_box(cv, 24.0f, 58.0f, 432.0f, 276.0f, 40.0f, p);
@@ -47,10 +47,10 @@ void rsd_render_climate(rsd_canvas *cv, const struct tm *t,
     {
         char sub[64];
         if (cl->valid)
-            snprintf(sub, sizeof(sub), "INDOOR %d^C  |  %s", cl->current_temp,
-                     is_cool ? "COOLING" : (is_heat ? "HEATING" : (is_dry ? "DRY" : "OFF")));
+            snprintf(sub, sizeof(sub), "室内 %d°C  |  %s", cl->current_temp,
+                     is_cool ? "制冷中" : (is_heat ? "制热中" : (is_dry ? "除湿中" : "已关闭")));
         else
-            snprintf(sub, sizeof(sub), "NO HA CLIMATE ENTITY");
+            snprintf(sub, sizeof(sub), "未发现 HA 空调实体");
         gfx_draw_text_center(cv, 240, 82, sub, 2, is_off ? p->secondary : active_col, 240);
     }
 
@@ -85,7 +85,7 @@ void rsd_render_climate(rsd_canvas *cv, const struct tm *t,
     /* 底部 4 个模式按钮：COOL / HEAT / DRY / OFF (y=354..446) */
     {
         const char *modes[4] = { "cool", "heat", "dry", "off" };
-        const char *lbls[4]  = { "COOL", "HEAT", "DRY", "OFF" };
+        const char *lbls[4]  = { "制冷", "制热", "除湿", "关闭" };
         rsd_rgb cols[4]      = { p->cool, p->alert, p->accent, p->muted };
         for (int i = 0; i < 4; i++) {
             float x = 24.0f + (float)i * 111.0f;
@@ -157,11 +157,9 @@ void rsd_render_cover(rsd_canvas *cv, const struct tm *t,
 
     gfx_clear(cv, p->bg);
     if (c && st->cover_count > 1)
-        snprintf(title, sizeof(title), "%.12s %d/%d", c->label, st->cover_idx + 1, st->cover_count);
-    else if (c)
-        snprintf(title, sizeof(title), "%.16s", c->label);
+        snprintf(title, sizeof(title), "窗帘 %d/%d", st->cover_idx + 1, st->cover_count);
     else
-        snprintf(title, sizeof(title), "CURTAINS");
+        snprintf(title, sizeof(title), "智能窗帘");
     draw_header(cv, title, t, p);
 
     /* 居中窗帘可视化开合预览卡片 (y=58..336) */
@@ -191,26 +189,26 @@ void rsd_render_cover(rsd_canvas *cv, const struct tm *t,
 
     /* 开合度数值 + 提示 */
     {
-        char pbuf[32];
+        char pbuf[48];
         if (c)
-            snprintf(pbuf, sizeof(pbuf), "POSITION  %d%%", pos);
+            snprintf(pbuf, sizeof(pbuf), "开合度  %d%%", pos);
         else
-            snprintf(pbuf, sizeof(pbuf), "NO HA COVER ENTITY");
-        gfx_draw_text_center(cv, 240, 276, pbuf, 3, p->primary, 250);
+            snprintf(pbuf, sizeof(pbuf), "未发现 HA 窗帘实体");
+        gfx_draw_text_center(cv, 240, 272, pbuf, 3, p->primary, 250);
         if (st->cover_count > 1)
-            gfx_draw_text_center(cv, 240, 308, "TAP WINDOW TO SWITCH", 2, p->muted, 210);
+            gfx_draw_text_center(cv, 240, 308, "点击上方窗框切换下一台", 2, p->muted, 210);
     }
 
-    /* 底部三键：OPEN / STOP / CLOSE (y=354..448) */
+    /* 底部三键：打开 / 停止 / 关闭 (y=354..448) */
     {
         gfx_fill_rrect(cv, 24.0f, 354.0f, 134.0f, 94.0f, 28.0f, p->accent, 235);
-        gfx_draw_text_center(cv, 91, 394, "OPEN", 2, p->bg, 255);
+        gfx_draw_text_center(cv, 91, 392, "打开", 2, p->bg, 255);
 
         card_box(cv, 173.0f, 354.0f, 134.0f, 94.0f, 28.0f, p);
-        gfx_draw_text_center(cv, 240, 394, "STOP", 2, p->primary, 245);
+        gfx_draw_text_center(cv, 240, 392, "停止", 2, p->primary, 245);
 
         card_box(cv, 322.0f, 354.0f, 134.0f, 94.0f, 28.0f, p);
-        gfx_draw_text_center(cv, 389, 394, "CLOSE", 2, p->secondary, 245);
+        gfx_draw_text_center(cv, 389, 392, "关闭", 2, p->secondary, 245);
     }
 }
 
@@ -260,11 +258,9 @@ void rsd_render_fan(rsd_canvas *cv, const struct tm *t,
 
     gfx_clear(cv, p->bg);
     if (fn && st->fan_count > 1)
-        snprintf(title, sizeof(title), "%.12s %d/%d", fn->label, st->fan_idx + 1, st->fan_count);
-    else if (fn)
-        snprintf(title, sizeof(title), "%.16s", fn->label);
+        snprintf(title, sizeof(title), "风扇 %d/%d", st->fan_idx + 1, st->fan_count);
     else
-        snprintf(title, sizeof(title), "FAN");
+        snprintf(title, sizeof(title), "智能风扇");
     draw_header(cv, title, t, p);
 
     /* 主风扇卡片 (y=58..336) */
@@ -292,7 +288,7 @@ void rsd_render_fan(rsd_canvas *cv, const struct tm *t,
         else snprintf(sbuf, sizeof(sbuf), "0");
         gfx_draw_big_string(cv, sbuf, 326.0f, 114.0f, 46.0f, 88.0f, 7.5f, 8.0f,
                             on ? p->primary : p->secondary);
-        gfx_draw_text_center(cv, 326, 214, on ? "SPEED %" : "STANDBY", 2,
+        gfx_draw_text_center(cv, 326, 214, on ? "风速 %" : "已待机", 2,
                              on ? p->cool : p->muted, 240);
     }
 
@@ -312,7 +308,7 @@ void rsd_render_fan(rsd_canvas *cv, const struct tm *t,
                        on ? p->ok : p->card, on ? 235 : 255);
         gfx_stroke_rrect(cv, 24.0f, 354.0f, 134.0f, 94.0f, 28.0f, 1.5f,
                          on ? p->ok : p->border, 220);
-        gfx_draw_text_center(cv, 91, 394, on ? "ON" : "OFF", 2,
+        gfx_draw_text_center(cv, 91, 392, on ? "已开启" : "已关闭", 2,
                              on ? p->bg : p->secondary, 255);
 
         int osc = fn ? fn->oscillating : 0;
@@ -320,11 +316,11 @@ void rsd_render_fan(rsd_canvas *cv, const struct tm *t,
                        osc ? p->accent : p->card, osc ? 235 : 255);
         gfx_stroke_rrect(cv, 173.0f, 354.0f, 134.0f, 94.0f, 28.0f, 1.5f,
                          osc ? p->accent : p->border, 220);
-        gfx_draw_text_center(cv, 240, 394, "OSC", 2,
+        gfx_draw_text_center(cv, 240, 392, "摇头", 2,
                              osc ? p->bg : p->secondary, 255);
 
         card_box(cv, 322.0f, 354.0f, 134.0f, 94.0f, 28.0f, p);
-        gfx_draw_text_center(cv, 389, 394, "NEXT", 2, p->primary, 240);
+        gfx_draw_text_center(cv, 389, 392, "下一台", 2, p->primary, 240);
     }
 }
 
@@ -383,9 +379,8 @@ void rsd_render_humidifier(rsd_canvas *cv, const struct tm *t,
     int on = hm->is_on;
 
     gfx_clear(cv, p->bg);
-    draw_header(cv, hm->label[0] ? hm->label : "DEHUMIDIFIER", t, p);
+    draw_header(cv, "除湿与加湿", t, p);
 
-    /* 主除湿卡片 (y=58..336) */
     card_box(cv, 24.0f, 58.0f, 432.0f, 276.0f, 40.0f, p);
     if (on)
         gfx_stroke_rrect(cv, 24.0f, 58.0f, 432.0f, 276.0f, 40.0f, 2.0f, p->cool, 160);
@@ -393,11 +388,11 @@ void rsd_render_humidifier(rsd_canvas *cv, const struct tm *t,
     {
         char sub[64];
         if (hm->valid && hm->current_hum >= 0)
-            snprintf(sub, sizeof(sub), "CURRENT %d%%  |  %s", hm->current_hum, hm->mode);
+            snprintf(sub, sizeof(sub), "当前湿度 %d%%  |  %s", hm->current_hum, hm->mode);
         else if (hm->valid)
-            snprintf(sub, sizeof(sub), "TARGET HUMIDITY  |  %s", hm->mode);
+            snprintf(sub, sizeof(sub), "目标湿度  |  %s", hm->mode);
         else
-            snprintf(sub, sizeof(sub), "NO HA HUMIDIFIER ENTITY");
+            snprintf(sub, sizeof(sub), "未发现 HA 除湿/加湿实体");
         gfx_draw_text_center(cv, 240, 82, sub, 2, on ? p->cool : p->secondary, 240);
     }
 
@@ -435,11 +430,11 @@ void rsd_render_humidifier(rsd_canvas *cv, const struct tm *t,
                    on ? p->ok : p->card, on ? 235 : 255);
     gfx_stroke_rrect(cv, 24.0f, 354.0f, 208.0f, 94.0f, 28.0f, 1.5f,
                      on ? p->ok : p->border, 220);
-    gfx_draw_text_center(cv, 128, 394, on ? "POWER ON" : "POWER OFF", 2,
+    gfx_draw_text_center(cv, 128, 392, on ? "电源已开" : "电源已关", 2,
                          on ? p->bg : p->secondary, 255);
 
     card_box(cv, 248.0f, 354.0f, 208.0f, 94.0f, 28.0f, p);
-    gfx_draw_text_center(cv, 352, 394, hm->mode[0] ? hm->mode : "AUTO", 2, p->cool, 245);
+    gfx_draw_text_center(cv, 352, 392, hm->mode[0] ? hm->mode : "自动模式", 2, p->cool, 245);
 }
 
 int rsd_tap_humidifier(int x, int y, rsd_state *st, int beep_on)
@@ -486,7 +481,7 @@ void rsd_render_scenes(rsd_canvas *cv, const struct tm *t,
     float ys[2] = { 64.0f, 64.0f + 188.0f + G };
 
     gfx_clear(cv, p->bg);
-    draw_header(cv, "SCENES", t, p);
+    draw_header(cv, "智能场景", t, p);
 
     for (int i = 0; i < 4; i++) {
         float x = xs[i % 2], y = ys[i / 2], w = S, h = 188.0f;
@@ -496,26 +491,25 @@ void rsd_render_scenes(rsd_canvas *cv, const struct tm *t,
             gfx_fill_rrect(cv, x, y, w, h, 34.0f, flash ? p->accent : p->card, flash ? 240 : 255);
             gfx_stroke_rrect(cv, x, y, w, h, 34.0f, 1.6f, flash ? p->accent : p->border, 220);
 
-            /* 场景闪光星芒圆标 */
             gfx_fill_circle(cv, x + 46.0f, y + 48.0f, 20.0f, p->bg, flash ? 55 : 225);
             gfx_fill_circle(cv, x + 46.0f, y + 48.0f, 8.0f, flash ? p->bg : p->accent, 250);
 
-            gfx_draw_text(cv, (int)x + 78, (int)y + 41,
-                          strcmp(sc->domain, "scene") == 0 ? "SCENE" : "SCRIPT",
+            gfx_draw_text(cv, (int)x + 78, (int)y + 39,
+                          strcmp(sc->domain, "scene") == 0 ? "场景" : "脚本",
                           2, flash ? p->bg : p->secondary, 230);
 
             char name[14];
             snprintf(name, sizeof(name), "%.12s", sc->label);
-            gfx_draw_text(cv, (int)x + 24, (int)y + 102, name, 2,
+            gfx_draw_text(cv, (int)x + 24, (int)y + 100, name, 2,
                           flash ? p->bg : p->primary, 255);
 
-            gfx_draw_text(cv, (int)x + 24, (int)y + 142,
-                          flash ? "TRIGGERED" : "TAP TO RUN", 2,
+            gfx_draw_text(cv, (int)x + 24, (int)y + 140,
+                          flash ? "已触发执行" : "点击执行", 2,
                           flash ? p->bg : p->accent, 235);
         } else {
             card_box(cv, x, y, w, h, 34.0f, p);
-            gfx_draw_text_center(cv, (int)(x + w * 0.5f), (int)(y + h * 0.5f - 7),
-                                 "EMPTY", 2, p->muted, 180);
+            gfx_draw_text_center(cv, (int)(x + w * 0.5f), (int)(y + h * 0.5f - 10),
+                                 "暂无场景", 2, p->muted, 180);
         }
     }
 }
