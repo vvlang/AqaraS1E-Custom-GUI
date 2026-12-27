@@ -58,9 +58,10 @@ if [ -f /data/scripts/dev/cam_view ]; then
     fi
 fi
 if [ -f /data/scripts/dev/standby_rsd ]; then
-    # 等 s1e_standalone_app 完成 MI_DISP/MI_PANEL 硬件初始化后接管屏幕
+    # 等 s1e_standalone_app 完成 MI_DISP/MI_PANEL 硬件初始化后用 SIGSTOP 冻结它：
+    # 既保住 MI_DISP/MI_PANEL 显存通道不黑屏，又让旧引擎彻底停绘、0% CPU 不抢屏
     sleep 2
-    killall s1e_standalone_app 2>/dev/null
+    killall -STOP s1e_standalone_app 2>/dev/null
     if ! pidof standby_rsd >/dev/null 2>&1; then
         nohup /data/scripts/dev/standby_rsd --start-active >/tmp/standby_rsd.log 2>&1 &
     fi
@@ -74,7 +75,7 @@ BLOCK_KEEPALIVE = """    # ==== S1E-DEV-EXT BEGIN (keepalive)
     fi
     # ==== S1E-DEV-EXT END ===="""
 
-# --- 替换 C：当 standby_rsd 存在时接管 1.1 UI 看门狗，不再拉起旧版 s1e_standalone_app ---
+# --- 替换 C：当 standby_rsd 存在时接管 1.1 UI 看门狗 ---
 ANCHOR_UI_WD = """    APP_PID=$(pidof s1e_standalone_app 2>/dev/null)
     if [ -z "$APP_PID" ]; then
         nohup /data/scripts/s1e_standalone_app >/tmp/app.log 2>&1 &
@@ -82,7 +83,11 @@ ANCHOR_UI_WD = """    APP_PID=$(pidof s1e_standalone_app 2>/dev/null)
 
 REPLACE_UI_WD = """    APP_PID=$(pidof s1e_standalone_app 2>/dev/null)
     if [ -f /data/scripts/dev/standby_rsd ]; then
-        [ -n "$APP_PID" ] && killall s1e_standalone_app 2>/dev/null
+        if [ -z "$APP_PID" ]; then
+            nohup /data/scripts/s1e_standalone_app >/tmp/app.log 2>&1 &
+            sleep 2
+        fi
+        killall -STOP s1e_standalone_app 2>/dev/null
         if ! pidof standby_rsd >/dev/null 2>&1; then
             nohup /data/scripts/dev/standby_rsd --start-active >/tmp/standby_rsd.log 2>&1 &
         fi
