@@ -19,6 +19,7 @@
 
 #include "rsd_data.h"
 #include "rsd_gfx.h"
+#include "rsd_worldmap.h"
 
 #ifdef __linux__
 #include "s1e_fb.h"
@@ -47,19 +48,21 @@ enum {
     VIEW_WIDGETS  = 2,
     VIEW_MEDIA    = 3,
     VIEW_TILES    = 4,
-    VIEW_CONTROLS = 5,
-    VIEW_SETTINGS = 6,
-    VIEW_MAIN_CNT = 5,   /* 上下循环的主表盘数量（0..4），5=控制中心，6=设置页 */
-    VIEW_COUNT    = 7
+    VIEW_WORLD    = 5,
+    VIEW_CONTROLS = 6,
+    VIEW_SETTINGS = 7,
+    VIEW_MAIN_CNT = 6,   /* 上下循环的主表盘数量（0..5），6=控制中心，7=设置页 */
+    VIEW_COUNT    = 8
 };
 
 #define RSD_CFG_PATH "/data/scripts/dev/standby_config.json"
 
 typedef struct {
-    int default_view;   /* 0..4 */
+    int default_view;   /* 0..5 */
     int idle_sec;       /* 15 / 30 / 45 / 60 / 120 */
     int theme;          /* 0=classic, 1=red, 2=auto */
     int beep_on;        /* 0 / 1 */
+    int world_city;     /* 0..WMAP_CITY_COUNT-1 */
 } rsd_prefs;
 
 static void prefs_load(rsd_prefs *pr)
@@ -68,10 +71,11 @@ static void prefs_load(rsd_prefs *pr)
     FILE *f;
     size_t n;
 
-    pr->default_view = VIEW_WIDGETS;
+    pr->default_view = VIEW_WORLD;
     pr->idle_sec = 45;
     pr->theme = 2; /* THEME_AUTO */
     pr->beep_on = 1;
+    pr->world_city = 0;
 
     f = fopen(RSD_CFG_PATH, "r");
     if (!f) return;
@@ -89,11 +93,14 @@ static void prefs_load(rsd_prefs *pr)
             pr->theme = atoi(p + 1);
         if ((p = strstr(buf, "\"beep_on\"")) && (p = strchr(p, ':')))
             pr->beep_on = atoi(p + 1);
+        if ((p = strstr(buf, "\"world_city\"")) && (p = strchr(p, ':')))
+            pr->world_city = atoi(p + 1);
     }
-    if (pr->default_view < 0 || pr->default_view >= VIEW_MAIN_CNT) pr->default_view = VIEW_WIDGETS;
+    if (pr->default_view < 0 || pr->default_view >= VIEW_MAIN_CNT) pr->default_view = VIEW_WORLD;
     if (pr->idle_sec < 10 || pr->idle_sec > 300) pr->idle_sec = 45;
     if (pr->theme < 0 || pr->theme > 2) pr->theme = 2;
     pr->beep_on = pr->beep_on ? 1 : 0;
+    if (pr->world_city < 0 || pr->world_city >= WMAP_CITY_COUNT) pr->world_city = 0;
 }
 
 static void prefs_save(const rsd_prefs *pr)
@@ -105,9 +112,10 @@ static void prefs_save(const rsd_prefs *pr)
             "  \"default_view\": %d,\n"
             "  \"idle_sec\": %d,\n"
             "  \"theme\": %d,\n"
-            "  \"beep_on\": %d\n"
+            "  \"beep_on\": %d,\n"
+            "  \"world_city\": %d\n"
             "}\n",
-            pr->default_view, pr->idle_sec, pr->theme, pr->beep_on);
+            pr->default_view, pr->idle_sec, pr->theme, pr->beep_on, pr->world_city);
     fclose(f);
 }
 
@@ -618,7 +626,104 @@ static void render_tiles(rsd_canvas *cv, const struct tm *t,
     draw_view_dots(cv, VIEW_TILES, p);
 }
 
-/* ======================== View 5: StandByRSD 控制中心与兜底设置 ======================== */
+/* ======================== View 5: World Clock (点阵世界地图 + 晨昏线) ======================== */
+
+static float wmap_lon_to_x(float lon)
+{
+    /* [-180, +180] -> [16, 464] */
+    return 16.0f + (lon + 180.0f) * (448.0f / 360.0f);
+}
+
+static float wmap_lat_to_y(float lat)
+{
+    /* [+78, -60] -> [52, 268] */
+    return 52.0f + (78.0f - lat) * (216.0f / 138.0f);
+}
+
+static void render_world(rsd_canvas *cv, time_t now_utc,
+                         const rsd_prefs *pr, const rsd_palette *p)
+{
+    struct tm utc_tm, city_tm;
+    gmtime_r(&now_utc, &utc_tm);
+
+    int cidx = pr->world_city;
+    if (cidx < 0 || cidx >= WMAP_CITY_COUNT) cidx = 0;
+    const rsd_city *city = &WMAP_CITIES[cidx];
+
+    time_t city_t = now_utc + (time_t)city->tz_offset_m * 60;
+    gmtime_r(&city_t, &city_tm);
+
+    gfx_clear(cv, p->bg);
+
+    /* 天文太阳赤纬 δ 与直射经度 λ_sun */
+    float doy = (float)(utc_tm.tm_yday + 1);
+    float decl_deg = -23.44f * cosf((float)(2.0 * M_PI / 365.0) * (doy + 10.0f));
+    float decl = decl_deg * (float)(M_PI / 180.0);
+    if (fabsf(decl) < 0.015f) decl = (decl >= 0.0f) ? 0.015f : -0.015f;
+    float utc_h = (float)utc_tm.tm_hour + (float)utc_tm.tm_min / 60.0f + (float)utc_tm.tm_sec / 3600.0f;
+    float sun_lon = 180.0f - 15.0f * utc_h;
+
+    /* 1. 绘制 56x24 世界大陆点阵（白昼高亮，黑夜暗淡） */
+    for (int r = 0; r < WMAP_ROWS; r++) {
+        float lat = 78.0f - (float)r * (138.0f / (float)(WMAP_ROWS - 1));
+        float lat_r = lat * (float)(M_PI / 180.0);
+        float py = wmap_lat_to_y(lat);
+        for (int c = 0; c < WMAP_COLS; c++) {
+            if (WMAP_GRID[r][c] != '#') continue;
+            float lon = -180.0f + ((float)c + 0.5f) * (360.0f / (float)WMAP_COLS);
+            float dlon = (lon - sun_lon) * (float)(M_PI / 180.0);
+            float sin_alt = sinf(lat_r) * sinf(decl) + cosf(lat_r) * cosf(decl) * cosf(dlon);
+            float px = wmap_lon_to_x(lon);
+            if (sin_alt >= 0.0f) {
+                gfx_fill_circle(cv, px, py, 2.55f, p->primary, 200);
+            } else {
+                gfx_fill_circle(cv, px, py, 2.55f, p->muted, 185);
+            }
+        }
+    }
+
+    /* 2. 绘制平滑抗锯齿晨昏线（Solar Terminator Curve） */
+    {
+        float prev_x = -1.0f, prev_y = 0.0f;
+        float tan_d = tanf(decl);
+        for (int ix = 0; ix <= 480; ix += 4) {
+            float lon = -180.0f + ((float)ix - 16.0f) * (360.0f / 448.0f);
+            float dlon = (lon - sun_lon) * (float)(M_PI / 180.0);
+            float lat_r = atanf(-cosf(dlon) / tan_d);
+            float lat_deg = lat_r * (float)(180.0 / M_PI);
+            float py = wmap_lat_to_y(lat_deg);
+            if (prev_x >= 0.0f) {
+                gfx_capsule(cv, prev_x, prev_y, (float)ix, py, 1.35f, p->secondary, 165);
+            }
+            prev_x = (float)ix;
+            prev_y = py;
+        }
+    }
+
+    /* 3. 城市橙色发光定位点（白环 + 橙芯） */
+    {
+        float pin_x = wmap_lon_to_x(city->lon);
+        float pin_y = wmap_lat_to_y(city->lat);
+        gfx_fill_circle(cv, pin_x, pin_y, 8.2f, p->primary, 255);
+        gfx_fill_circle(cv, pin_x, pin_y, 5.6f, p->accent, 255);
+    }
+
+    /* 4. 左下角：橙色城市名 + 超大白色粗体 HH:MM */
+    {
+        char hm[16], tz[16];
+        int hrs = city->tz_offset_m / 60;
+        gfx_draw_text(cv, 32, 300, city->name, 3, p->accent, 255);
+        snprintf(tz, sizeof(tz), "UTC%+d", hrs);
+        gfx_draw_text(cv, 368, 306, tz, 2, p->secondary, 200);
+
+        snprintf(hm, sizeof(hm), "%02d:%02d", city_tm.tm_hour, city_tm.tm_min);
+        gfx_draw_big_string(cv, hm, 214.0f, 340.0f, 68.0f, 108.0f, 11.0f, 14.0f, p->primary);
+    }
+
+    draw_view_dots(cv, VIEW_WORLD, p);
+}
+
+/* ======================== View 6: StandByRSD 控制中心与兜底设置 ======================== */
 
 static void render_controls(rsd_canvas *cv, const struct tm *t,
                             const rsd_state *st, int theme_mode,
@@ -689,7 +794,8 @@ static const char *view_short_name(int v)
     case VIEW_WIDGETS:  return "WIDGETS";
     case VIEW_MEDIA:    return "MEDIA";
     case VIEW_TILES:    return "TILES";
-    default:            return "WIDGETS";
+    case VIEW_WORLD:    return "WORLD";
+    default:            return "WORLD";
     }
 }
 
@@ -742,7 +848,8 @@ static void render_settings(rsd_canvas *cv, const struct tm *t,
 }
 
 static void render_frame(rsd_canvas *cv, int view, const rsd_prefs *pr,
-                         int reboot_armed, const struct tm *t, const rsd_state *st)
+                         int reboot_armed, time_t now_utc,
+                         const struct tm *t, const rsd_state *st)
 {
     const rsd_palette *p = pick_palette(pr->theme, t);
     switch (view % VIEW_COUNT) {
@@ -750,6 +857,7 @@ static void render_frame(rsd_canvas *cv, int view, const rsd_prefs *pr,
     case VIEW_WIDGETS:  render_widgets(cv, t, st, p);                          break;
     case VIEW_MEDIA:    render_media(cv, t, st, p);                            break;
     case VIEW_TILES:    render_tiles(cv, t, st, p);                            break;
+    case VIEW_WORLD:    render_world(cv, now_utc, pr, p);                      break;
     case VIEW_CONTROLS: render_controls(cv, t, st, pr->theme, reboot_armed, p); break;
     case VIEW_SETTINGS: render_settings(cv, t, pr, p);                         break;
     default:            render_digital(cv, t, st, p);                          break;
@@ -904,6 +1012,12 @@ static int handle_tap(int view, int x, int y, rsd_state *st, rsd_prefs *pr, int 
                 }
             }
         }
+    } else if (view == VIEW_WORLD) {
+        /* 轻触世界时钟视图：切换城市（SHANGHAI -> TOKYO -> MOSCOW -> LONDON -> NEW YORK -> SYDNEY） */
+        pr->world_city = (pr->world_city + 1) % WMAP_CITY_COUNT;
+        prefs_save(pr);
+        if (pr->beep_on) rsd_beep();
+        return 2;
     } else if (view == VIEW_CONTROLS) {
         if (y >= 88 && y <= 168 && x >= 30 && x <= 450) {
             int pct = (x - 46) * 100 / 388;
@@ -1060,7 +1174,7 @@ int main(int argc, char **argv)
         time_t now = time(NULL);
         struct tm tm_now;
         localtime_r(&now, &tm_now);
-        render_frame(&cv, view, &pr, 0, &tm_now, &st);
+        render_frame(&cv, view, &pr, 0, now, &tm_now, &st);
         if (gfx_save_bmp(&cv, preview_path) != 0) {
             fprintf(stderr, "[rsd] 写入 %s 失败\n", preview_path);
             return 2;
@@ -1173,7 +1287,7 @@ int main(int argc, char **argv)
         if (tm_now.tm_sec != last_sec) {
             last_sec = tm_now.tm_sec;
             ensure_backlight_on(st.backlight_pct);
-            render_frame(&cv, view, &pr, reboot_armed, &tm_now, &st);
+            render_frame(&cv, view, &pr, reboot_armed, tnow, &tm_now, &st);
             s1e_fb_blit_rgb(&fb, cv.buf, RSD_W, RSD_H);
             sync_web_fb_stream(cv.buf);
         }
