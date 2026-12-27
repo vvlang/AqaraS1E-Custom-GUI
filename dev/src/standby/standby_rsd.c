@@ -1,20 +1,20 @@
 /*
- * standby_rsd — Aqara S1E 的 StandByRSD（iOS StandBy）风格待机界面
+ * standby_rsd — Aqara S1E 的 StandByRSD 可交互主界面（方案 A 共存架构）
  *
- * 视觉体系参考 gurbbanov/standbyrsd 与 Apple iOS StandBy：
- *   双主题：
- *     - Classic  纯黑 OLED + 高对比纯白 + 苹果橙/红点缀
- *     - Red Dark 夜间护眼暗红模式（支持 22:00-07:00 自动切换或双击手动切换）
- *   4 种表盘视图（上下滑动切换）：
- *     0. Digital             超大圆角粗体数字时钟 + 日期 + 秒进度条 + 天气/功率胶囊
- *     1. Rectangular Analogue贴合 480x480 边框的方形圆角指针表盘（60 刻度 + 平滑指针）
- *     2. Dual-Column Widgets 2x2 圆角卡片（时钟 / 日历 / HA 天气 / S1E 功率与 3 路继电器）
- *     3. Media Player        黑胶唱片样式媒体播放卡片（对接 HA media_player.*）
+ * 架构要点：
+ *   - 不暂停 s1e_standalone_app：http://<S1E_IP>:8080 网页控制台、HA 守护与推送通知
+ *     全程 100% 实时可用（配合关闭原生锁屏 lockscreen_enable=0，零花屏零冲突）。
+ *   - 激活期间通过 Linux EVIOCGRAB 独占 /dev/input/event1：卡片点击绝不穿透误触原屏；
+ *     左右横滑或点击「NATIVE GUI」立即释放 EVIOCGRAB 归还原生界面（atexit/信号兜底释放）。
+ *   - 同步输出 /tmp/fb_stream.bin：网页控制台实时投屏也能直接看到 StandByRSD 画面。
  *
- * 待机共存模式：
- *   - 监听 /dev/input/event1（非独占），无操作达到 --idle 秒自动接管 /dev/fb0
- *   - 激活期间：上下滑切换表盘，双击切换 Classic / Red Dark，单击或横滑立即退出归还主界面
- *   - 支持 --preview <out.bmp> 在本机离线渲染任意表盘与主题
+ * 6 个交互视图（上下滑动切换，双击切 Classic/Red Dark，左右横滑切回原版界面）：
+ *   0. Digital              超大圆角粗体时钟 + 日期 + 秒进度条 + 天气/功率胶囊
+ *   1. Rectangular Analogue 480x480 贴边 60 刻度方形圆角指针表盘
+ *   2. Dual-Column Widgets  2x2 圆角卡片（直接点 1/2/3 控制 3 路物理继电器）
+ *   3. Media Player         黑胶唱片 HA 媒体卡片（点 |< / >|| / >| 控制播放）
+ *   4. HA Smart Tiles       2x2 HA 快捷灯光/开关磁贴（点击直接 toggle）
+ *   5. Quick Controls       背光亮度条 + 主题切换 + 蜂鸣器 + 一键切回原版主界面
  */
 
 #include "rsd_data.h"
@@ -22,10 +22,11 @@
 
 #ifdef __linux__
 #include "s1e_fb.h"
+#include <linux/input.h>
+#include <sys/ioctl.h>
 #endif
 
 #include <ctype.h>
-#include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <math.h>
@@ -45,7 +46,9 @@ enum {
     VIEW_ANALOGUE = 1,
     VIEW_WIDGETS  = 2,
     VIEW_MEDIA    = 3,
-    VIEW_COUNT    = 4
+    VIEW_TILES    = 4,
+    VIEW_CONTROLS = 5,
+    VIEW_COUNT    = 6
 };
 
 enum {
@@ -60,9 +63,9 @@ typedef struct {
     rsd_rgb border;
     rsd_rgb primary;
     rsd_rgb secondary;
-    rsd_rgb accent;      /* 橙/红主强调色 */
-    rsd_rgb alert;       /* 日历头 / 秒针红 */
-    rsd_rgb ok;          /* 继电器开启绿（夜间红模式下转为亮红） */
+    rsd_rgb accent;
+    rsd_rgb alert;
+    rsd_rgb ok;
     rsd_rgb muted;
 } rsd_palette;
 
@@ -90,75 +93,30 @@ static const rsd_palette PAL_RED = {
     .muted     = {  76,  16,  16 },
 };
 
+static uint8_t g_canvas_buf[RSD_W * RSD_H * 3];
+
 #ifdef __linux__
 static volatile sig_atomic_t g_stop = 0;
-static int g_gui_paused = 0;
+static int g_grab_fd = -1;
+static int g_grabbed = 0;
 
 static void on_sig(int s) { (void)s; g_stop = 1; }
 
-/*
- * 通过 SIGSTOP / SIGCONT 暂停与恢复作者主引擎 s1e_standalone_app：
- *   - 暂停期间：主引擎不写 /dev/fb0、不翻双缓冲页，彻底杜绝花屏与闪切；
- *     同时进程 PID 仍在，post_init.sh 看门狗不会误重启它。
- *   - 唤醒或退出时：立即 SIGCONT 恢复，主引擎毫秒级接回屏幕。
- */
-static void set_main_gui_paused(int pause)
+static void set_touch_grab(int fd, int grab)
 {
-    DIR *dir;
-    struct dirent *de;
-
-    if (pause == g_gui_paused)
-        return;
-
-    dir = opendir("/proc");
-    if (!dir) return;
-    while ((de = readdir(dir)) != NULL) {
-        if (!isdigit((unsigned char)de->d_name[0]))
-            continue;
-        char path[320], comm[64];
-        snprintf(path, sizeof(path), "/proc/%s/comm", de->d_name);
-        FILE *f = fopen(path, "r");
-        if (!f) continue;
-        size_t n = fread(comm, 1, sizeof(comm) - 1, f);
-        fclose(f);
-        comm[n] = '\0';
-        while (n > 0 && (comm[n - 1] == '\n' || comm[n - 1] == '\r'))
-            comm[--n] = '\0';
-        /* /proc/pid/comm 最多 15 字节，"s1e_standalone_app" 截断为 "s1e_standalone_" */
-        if (strncmp(comm, "s1e_standalone", 14) == 0) {
-            pid_t pid = (pid_t)atoi(de->d_name);
-            if (pid > 1)
-                kill(pid, pause ? SIGSTOP : SIGCONT);
-        }
+    if (fd < 0 || grab == g_grabbed) return;
+    if (ioctl(fd, EVIOCGRAB, grab ? 1 : 0) == 0) {
+        g_grab_fd = fd;
+        g_grabbed = grab;
     }
-    closedir(dir);
-    g_gui_paused = pause;
 }
 
-static void resume_gui_atexit(void)
+static void release_grab_atexit(void)
 {
-    if (g_gui_paused)
-        set_main_gui_paused(0);
-}
-
-/*
- * post_init.sh 的看门狗监控 /tmp/app_heartbeat（内容为 /proc/uptime 整数秒）：
- * 超过 45 秒未更新会 kill -9 并重启 s1e_standalone_app，超过 120 秒会重启整机。
- * 当我们 SIGSTOP 暂停主引擎独占屏幕期间，由 standby_rsd 定时喂狗，确保可长时间稳定常亮。
- */
-static void feed_app_heartbeat(void)
-{
-    FILE *f = fopen("/proc/uptime", "r");
-    long up = 0;
-    if (!f) return;
-    if (fscanf(f, "%ld", &up) == 1 && up > 0) {
-        FILE *hf = fopen("/tmp/app_heartbeat", "w");
-        if (hf) {
-            fprintf(hf, "%ld\n", up);
-            fclose(hf);
-        }
+    if (g_grabbed && g_grab_fd >= 0) {
+        (void)ioctl(g_grab_fd, EVIOCGRAB, 0);
+        g_grabbed = 0;
     }
-    fclose(f);
 }
 
 static long now_ms(void)
@@ -167,14 +125,32 @@ static long now_ms(void)
     clock_gettime(CLOCK_MONOTONIC, &ts);
     return ts.tv_sec * 1000L + ts.tv_nsec / 1000000L;
 }
+
+/* 当网页控制台开启实时投屏（/tmp/fb_stream_req 存在）时，同步输出 BGRA32 到 /tmp/fb_stream.bin */
+static void sync_web_fb_stream(const uint8_t *rgb)
+{
+    static uint8_t row_bgra[RSD_W * 4];
+    if (access("/tmp/fb_stream_req", F_OK) != 0)
+        return;
+    FILE *f = fopen("/tmp/fb_stream.bin.rsd", "wb");
+    if (!f) return;
+    for (int y = 0; y < RSD_H; y++) {
+        const uint8_t *sr = rgb + (size_t)y * RSD_W * 3;
+        for (int x = 0; x < RSD_W; x++) {
+            row_bgra[x * 4 + 0] = sr[x * 3 + 2]; /* B */
+            row_bgra[x * 4 + 1] = sr[x * 3 + 1]; /* G */
+            row_bgra[x * 4 + 2] = sr[x * 3 + 0]; /* R */
+            row_bgra[x * 4 + 3] = 0xFF;          /* A */
+        }
+        fwrite(row_bgra, 1, sizeof(row_bgra), f);
+    }
+    fclose(f);
+    rename("/tmp/fb_stream.bin.rsd", "/tmp/fb_stream.bin");
+}
 #endif
 
-static uint8_t g_canvas_buf[RSD_W * RSD_H * 3];
-
-static const char *WEEKDAYS[7] = {
-    "SUN", "MON", "TUE", "WED", "THU", "FRI", "SAT"
-};
-static const char *MONTHS[12] = {
+static const char *WEEKDAYS[7] = { "SUN", "MON", "TUE", "WED", "THU", "FRI", "SAT" };
+static const char *MONTHS[12]  = {
     "JAN", "FEB", "MAR", "APR", "MAY", "JUN",
     "JUL", "AUG", "SEP", "OCT", "NOV", "DEC"
 };
@@ -188,18 +164,24 @@ static const rsd_palette *pick_palette(int theme_mode, const struct tm *tm_now)
     return &PAL_CLASSIC;
 }
 
-/* 顶部/底部轻微的视图页码点指示器（右侧竖排，呼应 iOS StandBy 上下切换） */
 static void draw_view_dots(rsd_canvas *cv, int active_view, const rsd_palette *p)
 {
-    float cx = 466.0f;
-    float y0 = 216.0f;
+    float cx = 468.0f;
+    float y0 = 200.0f;
     for (int i = 0; i < VIEW_COUNT; i++) {
-        float cy = y0 + (float)i * 16.0f;
+        float cy = y0 + (float)i * 15.0f;
         if (i == active_view)
-            gfx_fill_circle(cv, cx, cy, 3.6f, p->accent, 230);
+            gfx_fill_circle(cv, cx, cy, 3.6f, p->accent, 235);
         else
-            gfx_fill_circle(cv, cx, cy, 2.3f, p->muted, 160);
+            gfx_fill_circle(cv, cx, cy, 2.2f, p->muted, 160);
     }
+}
+
+static void draw_card(rsd_canvas *cv, float x, float y, float w, float h,
+                      const rsd_palette *p)
+{
+    gfx_fill_rrect(cv, x, y, w, h, 36.0f, p->card, 255);
+    gfx_stroke_rrect(cv, x, y, w, h, 36.0f, 1.5f, p->border, 220);
 }
 
 /* ======================== View 0: Digital ======================== */
@@ -211,17 +193,14 @@ static void render_digital(rsd_canvas *cv, const struct tm *t,
 
     gfx_clear(cv, p->bg);
 
-    /* 顶部日期 + 星期 */
     snprintf(date_buf, sizeof(date_buf), "%s  %s %d",
              WEEKDAYS[t->tm_wday % 7], MONTHS[t->tm_mon % 12], t->tm_mday);
     gfx_draw_text_center(cv, 240, 42, date_buf, 3, p->accent, 245);
 
-    /* 超大圆角粗体时间 HH:MM */
     {
         char hm[16];
         snprintf(hm, sizeof(hm), "%02d%c%02d",
                  t->tm_hour, (t->tm_sec & 1) ? ' ' : ':', t->tm_min);
-        /* 冒号在奇数秒降透明度呼吸感 */
         gfx_draw_big_string(cv, hm, 238.0f, 134.0f, 82.0f, 168.0f, 12.5f, 16.0f, p->primary);
         if (t->tm_sec & 1) {
             gfx_fill_circle(cv, 238.0f, 134.0f + 168.0f * 0.32f, 12.5f * 1.15f, p->primary, 75);
@@ -229,7 +208,6 @@ static void render_digital(rsd_canvas *cv, const struct tm *t,
         }
     }
 
-    /* 细长秒进度条（居中） */
     {
         float bx = 90.0f, by = 336.0f, bw = 300.0f;
         float prog = ((float)t->tm_sec + 1.0f) / 60.0f;
@@ -237,7 +215,6 @@ static void render_digital(rsd_canvas *cv, const struct tm *t,
         gfx_capsule(cv, bx, by, bx + bw * prog, by, 3.0f, p->accent, 230);
     }
 
-    /* 底部信息胶囊：天气 + S1E 实时功率 */
     gfx_fill_rrect(cv, 56.0f, 382.0f, 368.0f, 54.0f, 27.0f, p->card, 255);
     gfx_stroke_rrect(cv, 56.0f, 382.0f, 368.0f, 54.0f, 27.0f, 1.5f, p->border, 220);
 
@@ -261,7 +238,6 @@ static void render_digital(rsd_canvas *cv, const struct tm *t,
 
 /* ======================== View 1: Rectangular Analogue ======================== */
 
-/* 沿矩形外框投影极角，使刻度紧贴 480x480 方形表盘边缘（StandBy Rectangular 标志性设计） */
 static void rect_perimeter_pt(float angle_rad, float half_x, float half_y,
                               float *ox, float *oy)
 {
@@ -270,7 +246,6 @@ static void rect_perimeter_pt(float angle_rad, float half_x, float half_y,
     float tx = (fabsf(dx) > 1e-5f) ? (half_x / fabsf(dx)) : 1e9f;
     float ty = (fabsf(dy) > 1e-5f) ? (half_y / fabsf(dy)) : 1e9f;
     float t = tx < ty ? tx : ty;
-    /* 边角轻微向内收圆 */
     float px = dx * t, py = dy * t;
     float corner_r = 52.0f;
     float ix = half_x - corner_r, iy = half_y - corner_r;
@@ -292,12 +267,9 @@ static void render_analogue(rsd_canvas *cv, const struct tm *t,
                             const rsd_state *st, const rsd_palette *p)
 {
     gfx_clear(cv, p->bg);
-
-    /* 外框圆角表盘底板 */
     gfx_fill_rrect(cv, 16.0f, 16.0f, 448.0f, 448.0f, 64.0f, p->card, 235);
     gfx_stroke_rrect(cv, 16.0f, 16.0f, 448.0f, 448.0f, 64.0f, 2.0f, p->border, 220);
 
-    /* 60 个矩形贴边刻度 */
     for (int i = 0; i < 60; i++) {
         float a = (float)i * (float)(2.0 * M_PI / 60.0);
         int is_hr = (i % 5 == 0);
@@ -312,13 +284,11 @@ static void render_analogue(rsd_canvas *cv, const struct tm *t,
                     is_hr ? 245 : 170);
     }
 
-    /* 12 / 3 / 6 / 9 标记 */
     gfx_draw_text_center(cv, 240,  76, "12", 3, p->primary, 240);
     gfx_draw_text_center(cv, 392, 230, "3",  3, p->primary, 240);
     gfx_draw_text_center(cv, 240, 384, "6",  3, p->primary, 240);
     gfx_draw_text_center(cv,  88, 230, "9",  3, p->primary, 240);
 
-    /* 表盘内右侧小日期窗（如 SAT 27） */
     {
         char dwin[16];
         snprintf(dwin, sizeof(dwin), "%s %d", WEEKDAYS[t->tm_wday % 7], t->tm_mday);
@@ -327,42 +297,26 @@ static void render_analogue(rsd_canvas *cv, const struct tm *t,
         gfx_draw_text_center(cv, 322, 233, dwin, 2, p->accent, 250);
     }
 
-    /* 底部小温度/功率标 */
     if (st->has_weather || st->has_power) {
         char sub[24];
-        if (st->has_weather)
-            snprintf(sub, sizeof(sub), "%d^C", st->weather_temp);
-        else
-            snprintf(sub, sizeof(sub), "%.0fW", st->power_w);
+        if (st->has_weather) snprintf(sub, sizeof(sub), "%d^C", st->weather_temp);
+        else snprintf(sub, sizeof(sub), "%.0fW", st->power_w);
         gfx_draw_text_center(cv, 240, 336, sub, 2, p->secondary, 220);
     }
 
-    /* 时针、分针、秒针 */
     float sec_a  = (float)t->tm_sec * (float)(2.0 * M_PI / 60.0);
     float min_a  = ((float)t->tm_min + (float)t->tm_sec / 60.0f) * (float)(2.0 * M_PI / 60.0);
     float hour_a = ((float)(t->tm_hour % 12) + (float)t->tm_min / 60.0f) * (float)(2.0 * M_PI / 12.0);
 
-    /* 时针（粗白圆端） */
     gfx_capsule(cv, 240.0f, 240.0f,
-                240.0f + sinf(hour_a) * 112.0f,
-                240.0f - cosf(hour_a) * 112.0f,
+                240.0f + sinf(hour_a) * 112.0f, 240.0f - cosf(hour_a) * 112.0f,
                 7.0f, p->primary, 255);
-
-    /* 分针（修长白圆端） */
     gfx_capsule(cv, 240.0f, 240.0f,
-                240.0f + sinf(min_a) * 164.0f,
-                240.0f - cosf(min_a) * 164.0f,
+                240.0f + sinf(min_a) * 164.0f, 240.0f - cosf(min_a) * 164.0f,
                 4.8f, p->primary, 255);
-
-    /* 秒针（带尾部配重的苹果橙/红针） */
-    gfx_capsule(cv,
-                240.0f - sinf(sec_a) * 32.0f,
-                240.0f + cosf(sec_a) * 32.0f,
-                240.0f + sinf(sec_a) * 182.0f,
-                240.0f - cosf(sec_a) * 182.0f,
+    gfx_capsule(cv, 240.0f - sinf(sec_a) * 32.0f, 240.0f + cosf(sec_a) * 32.0f,
+                240.0f + sinf(sec_a) * 182.0f, 240.0f - cosf(sec_a) * 182.0f,
                 2.0f, p->alert, 255);
-
-    /* 中心表轴帽 */
     gfx_fill_circle(cv, 240.0f, 240.0f, 9.5f, p->alert, 255);
     gfx_fill_circle(cv, 240.0f, 240.0f, 4.0f, p->bg, 255);
 
@@ -370,13 +324,6 @@ static void render_analogue(rsd_canvas *cv, const struct tm *t,
 }
 
 /* ======================== View 2: Dual-Column Widgets ======================== */
-
-static void draw_card(rsd_canvas *cv, float x, float y, float w, float h,
-                      const rsd_palette *p)
-{
-    gfx_fill_rrect(cv, x, y, w, h, 36.0f, p->card, 255);
-    gfx_stroke_rrect(cv, x, y, w, h, 36.0f, 1.5f, p->border, 220);
-}
 
 static void render_widgets(rsd_canvas *cv, const struct tm *t,
                            const rsd_state *st, const rsd_palette *p)
@@ -387,7 +334,7 @@ static void render_widgets(rsd_canvas *cv, const struct tm *t,
 
     gfx_clear(cv, p->bg);
 
-    /* --- 左上：迷你圆表盘 Widget --- */
+    /* 左上：迷你圆表盘 */
     draw_card(cv, x0, y0, S, S, p);
     {
         float cx = x0 + S * 0.5f, cy = y0 + S * 0.5f;
@@ -409,7 +356,7 @@ static void render_widgets(rsd_canvas *cv, const struct tm *t,
         gfx_fill_circle(cv, cx, cy, 5.0f, p->alert, 255);
     }
 
-    /* --- 右上：日历 Widget --- */
+    /* 右上：日历 */
     draw_card(cv, x1, y0, S, S, p);
     {
         char hdr[24], day_s[8];
@@ -419,18 +366,15 @@ static void render_widgets(rsd_canvas *cv, const struct tm *t,
         snprintf(day_s, sizeof(day_s), "%d", t->tm_mday);
         gfx_draw_big_string(cv, day_s, x1 + S * 0.5f, y0 + 62.0f, 52.0f, 94.0f, 7.5f, 12.0f, p->primary);
 
-        /* 7 天圆点条，当天高亮 */
         for (int d = 0; d < 7; d++) {
             float dx = x1 + 36.0f + (float)d * 23.3f;
             float dy = y0 + 184.0f;
-            if (d == t->tm_wday)
-                gfx_fill_circle(cv, dx, dy, 5.5f, p->accent, 255);
-            else
-                gfx_fill_circle(cv, dx, dy, 3.0f, p->muted, 190);
+            if (d == t->tm_wday) gfx_fill_circle(cv, dx, dy, 5.5f, p->accent, 255);
+            else gfx_fill_circle(cv, dx, dy, 3.0f, p->muted, 190);
         }
     }
 
-    /* --- 左下：HA 天气 Widget --- */
+    /* 左下：HA 天气 */
     draw_card(cv, x0, y1, S, S, p);
     {
         gfx_draw_weather_icon(cv, st->weather_state, x0 + 54.0f, y1 + 66.0f, 58.0f,
@@ -439,7 +383,6 @@ static void render_widgets(rsd_canvas *cv, const struct tm *t,
             char tbuf[16], cond_up[32];
             snprintf(tbuf, sizeof(tbuf), "%do", st->weather_temp);
             gfx_draw_big_string(cv, tbuf, x0 + 148.0f, y1 + 42.0f, 30.0f, 58.0f, 4.6f, 6.0f, p->primary);
-
             size_t cl = strlen(st->weather_state);
             if (cl > 12) cl = 12;
             memcpy(cond_up, st->weather_state, cl);
@@ -455,32 +398,29 @@ static void render_widgets(rsd_canvas *cv, const struct tm *t,
         }
     }
 
-    /* --- 右下：S1E 功率 / 温度 / 3 路继电器 Widget --- */
+    /* 右下：S1E 功率 + 3 路可点击物理继电器开关 */
     draw_card(cv, x1, y1, S, S, p);
     {
         char pbuf[24], cbuf[24];
-        gfx_draw_text(cv, (int)x1 + 24, (int)y1 + 24, "S1E POWER", 2, p->secondary, 220);
-        if (st->has_power)
-            snprintf(pbuf, sizeof(pbuf), "%.1fW", st->power_w);
-        else
-            snprintf(pbuf, sizeof(pbuf), "--W");
-        gfx_draw_text(cv, (int)x1 + 24, (int)y1 + 56, pbuf, 4, p->primary, 255);
+        gfx_draw_text(cv, (int)x1 + 24, (int)y1 + 22, "S1E POWER", 2, p->secondary, 220);
+        if (st->has_power) snprintf(pbuf, sizeof(pbuf), "%.1fW", st->power_w);
+        else snprintf(pbuf, sizeof(pbuf), "--W");
+        gfx_draw_text(cv, (int)x1 + 24, (int)y1 + 52, pbuf, 4, p->primary, 255);
 
         snprintf(cbuf, sizeof(cbuf), "CPU %d^C", st->cpu_temp_c);
-        gfx_draw_text(cv, (int)x1 + 24, (int)y1 + 102, cbuf, 2, p->accent, 235);
+        gfx_draw_text(cv, (int)x1 + 24, (int)y1 + 98, cbuf, 2, p->accent, 235);
 
-        /* 3 路物理继电器状态胶囊 */
         for (int i = 0; i < 3; i++) {
-            float rx = x1 + 22.0f + (float)i * 58.0f;
-            float ry = y1 + 142.0f;
+            float rx = x1 + 20.0f + (float)i * 60.0f;
+            float ry = y1 + 138.0f;
             int on = (st->relays[i] == 1);
-            gfx_fill_rrect(cv, rx, ry, 48.0f, 44.0f, 14.0f,
+            gfx_fill_rrect(cv, rx, ry, 52.0f, 50.0f, 16.0f,
                            on ? p->ok : p->bg, on ? 235 : 220);
-            gfx_stroke_rrect(cv, rx, ry, 48.0f, 44.0f, 14.0f, 1.5f,
+            gfx_stroke_rrect(cv, rx, ry, 52.0f, 50.0f, 16.0f, 1.5f,
                              on ? p->ok : p->border, 220);
             char lbl[4];
             snprintf(lbl, sizeof(lbl), "%d", i + 1);
-            gfx_draw_text_center(cv, (int)(rx + 24.0f), (int)(ry + 15.0f),
+            gfx_draw_text_center(cv, (int)(rx + 26.0f), (int)(ry + 18.0f),
                                  lbl, 2, on ? p->bg : p->secondary, 255);
         }
     }
@@ -488,7 +428,7 @@ static void render_widgets(rsd_canvas *cv, const struct tm *t,
     draw_view_dots(cv, VIEW_WIDGETS, p);
 }
 
-/* ======================== View 3: Media Player ======================== */
+/* ======================== View 3: Media Player (可触控) ======================== */
 
 static void render_media(rsd_canvas *cv, const struct tm *t,
                          const rsd_state *st, const rsd_palette *p)
@@ -498,51 +438,155 @@ static void render_media(rsd_canvas *cv, const struct tm *t,
 
     gfx_clear(cv, p->bg);
 
-    /* 顶部时间胶囊 */
     snprintf(tbuf, sizeof(tbuf), "%02d:%02d", t->tm_hour, t->tm_min);
-    gfx_fill_rrect(cv, 176.0f, 24.0f, 128.0f, 38.0f, 19.0f, p->card, 255);
-    gfx_stroke_rrect(cv, 176.0f, 24.0f, 128.0f, 38.0f, 19.0f, 1.2f, p->border, 210);
-    gfx_draw_text_center(cv, 240, 36, tbuf, 2, p->primary, 245);
+    gfx_fill_rrect(cv, 176.0f, 20.0f, 128.0f, 36.0f, 18.0f, p->card, 255);
+    gfx_stroke_rrect(cv, 176.0f, 20.0f, 128.0f, 36.0f, 18.0f, 1.2f, p->border, 210);
+    gfx_draw_text_center(cv, 240, 31, tbuf, 2, p->primary, 245);
 
-    /* 主播放卡片 */
-    gfx_fill_rrect(cv, 34.0f, 82.0f, 412.0f, 364.0f, 42.0f, p->card, 255);
-    gfx_stroke_rrect(cv, 34.0f, 82.0f, 412.0f, 364.0f, 42.0f, 1.8f, p->border, 220);
+    gfx_fill_rrect(cv, 32.0f, 72.0f, 416.0f, 384.0f, 40.0f, p->card, 255);
+    gfx_stroke_rrect(cv, 32.0f, 72.0f, 416.0f, 384.0f, 40.0f, 1.8f, p->border, 220);
 
-    /* 居中黑胶唱片 / 频谱视觉区 */
+    /* 黑胶唱片 */
     {
-        float cx = 240.0f, cy = 204.0f;
-        gfx_fill_circle(cv, cx, cy, 86.0f, p->bg, 255);
-        gfx_stroke_circle(cv, cx, cy, 86.0f, 2.0f, playing ? p->accent : p->border, 230);
-        gfx_stroke_circle(cv, cx, cy, 66.0f, 1.2f, p->muted, 150);
-        gfx_stroke_circle(cv, cx, cy, 48.0f, 1.2f, p->muted, 130);
-        gfx_fill_circle(cv, cx, cy, 26.0f, playing ? p->accent : p->muted, 245);
-        gfx_fill_circle(cv, cx, cy, 8.0f, p->bg, 255);
-
-        /* 动态旋转高光点（播放时随秒旋转） */
-        float a = (float)t->tm_sec * (float)(2.0 * M_PI / 15.0);
+        float cx = 240.0f, cy = 176.0f;
+        gfx_fill_circle(cv, cx, cy, 74.0f, p->bg, 255);
+        gfx_stroke_circle(cv, cx, cy, 74.0f, 2.0f, playing ? p->accent : p->border, 230);
+        gfx_stroke_circle(cv, cx, cy, 56.0f, 1.2f, p->muted, 150);
+        gfx_stroke_circle(cv, cx, cy, 40.0f, 1.2f, p->muted, 130);
+        gfx_fill_circle(cv, cx, cy, 22.0f, playing ? p->accent : p->muted, 245);
+        gfx_fill_circle(cv, cx, cy, 7.0f, p->bg, 255);
         if (playing) {
-            gfx_fill_circle(cv, cx + cosf(a) * 58.0f, cy + sinf(a) * 58.0f,
-                            4.5f, p->primary, 220);
+            float a = (float)t->tm_sec * (float)(2.0 * M_PI / 15.0);
+            gfx_fill_circle(cv, cx + cosf(a) * 48.0f, cy + sinf(a) * 48.0f, 4.0f, p->primary, 220);
         }
     }
 
-    /* 曲名与艺术家（截断适应宽度） */
     {
-        char title[24], artist[32], badge[24];
-        snprintf(title, sizeof(title), "%.20s", st->media_title);
+        char title[24], artist[32];
+        snprintf(title, sizeof(title), "%.18s", st->media_title);
         snprintf(artist, sizeof(artist), "%.26s", st->media_artist);
-        gfx_draw_text_center(cv, 240, 314, title, 3, p->primary, 255);
-        gfx_draw_text_center(cv, 240, 350, artist, 2, p->secondary, 235);
+        gfx_draw_text_center(cv, 240, 270, title, 3, p->primary, 255);
+        gfx_draw_text_center(cv, 240, 304, artist, 2, p->secondary, 235);
+    }
 
-        snprintf(badge, sizeof(badge), "%s",
-                 playing ? "PLAYING" : (strcmp(st->media_state, "paused") == 0 ? "PAUSED" : "STANDBY"));
-        gfx_fill_rrect(cv, 168.0f, 388.0f, 144.0f, 32.0f, 16.0f,
-                       playing ? p->accent : p->bg, playing ? 235 : 220);
-        gfx_draw_text_center(cv, 240, 397, badge, 2,
-                             playing ? p->bg : p->secondary, 255);
+    /* 3 个触控播放按钮：PREV / PLAY-PAUSE / NEXT */
+    {
+        float by = 354.0f, bh = 68.0f;
+        /* Prev */
+        gfx_fill_rrect(cv, 64.0f, by, 96.0f, bh, 24.0f, p->bg, 230);
+        gfx_stroke_rrect(cv, 64.0f, by, 96.0f, bh, 24.0f, 1.5f, p->border, 210);
+        gfx_draw_text_center(cv, 112, 381, "PREV", 2, p->primary, 235);
+
+        /* Play / Pause */
+        gfx_fill_rrect(cv, 178.0f, by, 124.0f, bh, 26.0f, p->accent, 245);
+        gfx_draw_text_center(cv, 240, 381, playing ? "PAUSE" : "PLAY", 2, p->bg, 255);
+
+        /* Next */
+        gfx_fill_rrect(cv, 320.0f, by, 96.0f, bh, 24.0f, p->bg, 230);
+        gfx_stroke_rrect(cv, 320.0f, by, 96.0f, bh, 24.0f, 1.5f, p->border, 210);
+        gfx_draw_text_center(cv, 368, 381, "NEXT", 2, p->primary, 235);
     }
 
     draw_view_dots(cv, VIEW_MEDIA, p);
+}
+
+/* ======================== View 4: HA Smart Tiles (2x2 可点击) ======================== */
+
+static void render_tiles(rsd_canvas *cv, const struct tm *t,
+                         const rsd_state *st, const rsd_palette *p)
+{
+    const float M = 20.0f, G = 16.0f, S = 212.0f;
+    float xs[2] = { M, M + S + G };
+    float ys[2] = { 64.0f, 64.0f + 188.0f + G };
+    char hdr[32];
+
+    gfx_clear(cv, p->bg);
+    snprintf(hdr, sizeof(hdr), "HOME CONTROL  %02d:%02d", t->tm_hour, t->tm_min);
+    gfx_draw_text_center(cv, 240, 26, hdr, 2, p->secondary, 235);
+
+    for (int i = 0; i < 4; i++) {
+        float x = xs[i % 2], y = ys[i / 2], w = S, h = 188.0f;
+        if (i < st->tile_count) {
+            const rsd_ha_tile *tl = &st->tiles[i];
+            int on = tl->is_on;
+            gfx_fill_rrect(cv, x, y, w, h, 34.0f, on ? p->accent : p->card, on ? 235 : 255);
+            gfx_stroke_rrect(cv, x, y, w, h, 34.0f, 1.5f, on ? p->accent : p->border, 220);
+
+            /* 图标圆点 */
+            gfx_fill_circle(cv, x + 46.0f, y + 48.0f, 20.0f,
+                            on ? p->bg : p->bg, on ? 55 : 220);
+            gfx_fill_circle(cv, x + 46.0f, y + 48.0f, 10.0f,
+                            on ? p->bg : p->muted, 245);
+
+            /* 域标签 */
+            gfx_draw_text(cv, (int)x + 80, (int)y + 41,
+                          strcmp(tl->domain, "light") == 0 ? "LIGHT" : "SWITCH",
+                          2, on ? p->bg : p->secondary, 230);
+
+            /* 实体名 */
+            char name[14];
+            snprintf(name, sizeof(name), "%.12s", tl->label);
+            gfx_draw_text(cv, (int)x + 24, (int)y + 102, name, 2,
+                          on ? p->bg : p->primary, 255);
+
+            /* ON / OFF 状态 */
+            gfx_draw_text(cv, (int)x + 24, (int)y + 140,
+                          on ? "ON" : "OFF", 3, on ? p->bg : p->secondary, 245);
+        } else {
+            draw_card(cv, x, y, w, h, p);
+            gfx_draw_text_center(cv, (int)(x + w * 0.5f), (int)(y + h * 0.5f - 7),
+                                 "EMPTY", 2, p->muted, 180);
+        }
+    }
+
+    draw_view_dots(cv, VIEW_TILES, p);
+}
+
+/* ======================== View 5: Quick Controls (快捷控制页) ======================== */
+
+static void render_controls(rsd_canvas *cv, const struct tm *t,
+                            const rsd_state *st, int theme_mode, const rsd_palette *p)
+{
+    char hdr[32], bbuf[24];
+    gfx_clear(cv, p->bg);
+
+    snprintf(hdr, sizeof(hdr), "QUICK CONTROLS  %02d:%02d", t->tm_hour, t->tm_min);
+    gfx_draw_text_center(cv, 240, 24, hdr, 2, p->secondary, 235);
+
+    /* 1. 顶部背光亮度条卡片 (y=64..186) */
+    draw_card(cv, 20.0f, 64.0f, 440.0f, 122.0f, p);
+    gfx_draw_text(cv, 44, 86, "BACKLIGHT", 2, p->secondary, 235);
+    snprintf(bbuf, sizeof(bbuf), "%d%%", st->backlight_pct);
+    gfx_draw_text(cv, 372, 86, bbuf, 2, p->accent, 255);
+    {
+        float sx = 46.0f, sy = 142.0f, sw = 388.0f;
+        float fill = sw * (float)st->backlight_pct / 100.0f;
+        gfx_capsule(cv, sx, sy, sx + sw, sy, 14.0f, p->bg, 255);
+        gfx_capsule(cv, sx, sy, sx + (fill < 24.0f ? 24.0f : fill), sy, 14.0f, p->accent, 240);
+        gfx_fill_circle(cv, sx + fill, sy, 17.0f, p->primary, 255);
+    }
+
+    /* 2. 中间双卡：主题切换 (左) + 蜂鸣器 (右) (y=204..348) */
+    draw_card(cv, 20.0f, 204.0f, 212.0f, 144.0f, p);
+    gfx_draw_text(cv, 44, 228, "THEME", 2, p->secondary, 230);
+    {
+        const char *tn = (theme_mode == THEME_RED) ? "RED DARK" :
+                         (theme_mode == THEME_CLASSIC ? "CLASSIC" : "AUTO");
+        gfx_draw_text(cv, 44, 272, tn, 3, p->accent, 255);
+        gfx_draw_text(cv, 44, 314, "TAP TO CYCLE", 2, p->muted, 220);
+    }
+
+    draw_card(cv, 248.0f, 204.0f, 212.0f, 144.0f, p);
+    gfx_draw_text(cv, 272, 228, "BEEPER", 2, p->secondary, 230);
+    gfx_draw_text(cv, 272, 272, "SOUND", 3, p->primary, 255);
+    gfx_draw_text(cv, 272, 314, "TAP TO BEEP", 2, p->muted, 220);
+
+    /* 3. 底部：一键切回原生主界面 (y=368..452) */
+    gfx_fill_rrect(cv, 20.0f, 368.0f, 440.0f, 84.0f, 28.0f, p->card, 255);
+    gfx_stroke_rrect(cv, 20.0f, 368.0f, 440.0f, 84.0f, 28.0f, 1.8f, p->alert, 220);
+    gfx_draw_text_center(cv, 240, 402, "EXIT TO NATIVE GUI", 3, p->alert, 250);
+
+    draw_view_dots(cv, VIEW_CONTROLS, p);
 }
 
 static void render_frame(rsd_canvas *cv, int view, int theme_mode,
@@ -550,31 +594,42 @@ static void render_frame(rsd_canvas *cv, int view, int theme_mode,
 {
     const rsd_palette *p = pick_palette(theme_mode, t);
     switch (view % VIEW_COUNT) {
-    case VIEW_ANALOGUE: render_analogue(cv, t, st, p); break;
-    case VIEW_WIDGETS:  render_widgets(cv, t, st, p);  break;
-    case VIEW_MEDIA:    render_media(cv, t, st, p);    break;
-    default:            render_digital(cv, t, st, p);  break;
+    case VIEW_ANALOGUE: render_analogue(cv, t, st, p);             break;
+    case VIEW_WIDGETS:  render_widgets(cv, t, st, p);              break;
+    case VIEW_MEDIA:    render_media(cv, t, st, p);                break;
+    case VIEW_TILES:    render_tiles(cv, t, st, p);                break;
+    case VIEW_CONTROLS: render_controls(cv, t, st, theme_mode, p); break;
+    default:            render_digital(cv, t, st, p);              break;
     }
 }
 
-/* ======================== 触摸输入与待机状态机 ======================== */
+/* ======================== 触摸输入与点击命中判定 ======================== */
 
 #ifdef __linux__
 #define EV_SIZE   16
-#define EV_KEY    1
-#define EV_ABS    3
-#define BTN_TOUCH 330
-#define ABS_X     53
-#define ABS_Y     54
+#define MY_EV_KEY 1
+#define MY_EV_ABS 3
+#define MY_BTN_TOUCH 330
+#define MY_ABS_X  53
+#define MY_ABS_Y  54
+
+enum {
+    ACT_NONE      = 0,
+    ACT_EXIT      = 1,   /* 横滑退出回原版 */
+    ACT_NEXT_VIEW = 2,   /* 上滑下一视图 */
+    ACT_PREV_VIEW = 3,   /* 下滑上一视图 */
+    ACT_DBL_TAP   = 4,   /* 双击切换主题 */
+    ACT_TAP       = 5    /* 单击（携带坐标 tap_x, tap_y） */
+};
 
 typedef struct {
     int fd;
     int touching;
     int cur_x, cur_y;
     int start_x, start_y;
+    int tap_x, tap_y;
     long last_activity_ms;
     long last_tap_ms;
-    int pending_single_tap;
 } rsd_input;
 
 static int input_open(rsd_input *in)
@@ -585,22 +640,14 @@ static int input_open(rsd_input *in)
     return in->fd >= 0 ? 0 : -1;
 }
 
-/*
- * 返回值：
- *   0 = 无手势
- *   1 = 退出待机（单击或横滑）
- *   2 = 上滑（下一表盘）
- *   3 = 下滑（上一表盘）
- *   4 = 双击（切换 Classic / Red Dark）
- */
 static int input_poll(rsd_input *in, int active)
 {
     unsigned char buf[2048];
     ssize_t n;
     long now = now_ms();
-    int action = 0;
+    int action = ACT_NONE;
 
-    if (in->fd < 0) return 0;
+    if (in->fd < 0) return ACT_NONE;
 
     for (;;) {
         n = read(in->fd, buf, sizeof(buf));
@@ -614,9 +661,9 @@ static int input_poll(rsd_input *in, int active)
             int val  = (int)((unsigned)e[12] | ((unsigned)e[13] << 8) |
                              ((unsigned)e[14] << 16) | ((unsigned)e[15] << 24));
 
-            if (type == EV_ABS && code == ABS_X) in->cur_x = val;
-            else if (type == EV_ABS && code == ABS_Y) in->cur_y = val;
-            else if (type == EV_KEY && code == BTN_TOUCH) {
+            if (type == MY_EV_ABS && code == MY_ABS_X) in->cur_x = val;
+            else if (type == MY_EV_ABS && code == MY_ABS_Y) in->cur_y = val;
+            else if (type == MY_EV_KEY && code == MY_BTN_TOUCH) {
                 if (val == 1) {
                     in->touching = 1;
                     in->start_x = in->cur_x;
@@ -630,31 +677,107 @@ static int input_poll(rsd_input *in, int active)
                     int adx = dx < 0 ? -dx : dx;
                     int ady = dy < 0 ? -dy : dy;
 
-                    if (ady >= 120 && ady > adx * 2) {
-                        in->pending_single_tap = 0;
-                        action = (dy < 0) ? 2 : 3;
-                    } else if (adx >= 120 && adx > ady * 2) {
-                        in->pending_single_tap = 0;
-                        action = 1;
-                    } else if (adx < 40 && ady < 40) {
-                        if (in->pending_single_tap && (now - in->last_tap_ms) <= 450) {
-                            in->pending_single_tap = 0;
-                            action = 4; /* 双击切主题 */
+                    if (ady >= 110 && ady > adx * 2) {
+                        action = (dy < 0) ? ACT_NEXT_VIEW : ACT_PREV_VIEW;
+                    } else if (adx >= 160 && adx > ady * 2) {
+                        action = ACT_EXIT;
+                    } else if (adx < 45 && ady < 45) {
+                        in->tap_x = in->cur_x;
+                        in->tap_y = in->cur_y;
+                        if (now - in->last_tap_ms <= 360) {
+                            in->last_tap_ms = 0;
+                            action = ACT_DBL_TAP;
                         } else {
-                            in->pending_single_tap = 1;
                             in->last_tap_ms = now;
+                            action = ACT_TAP;
                         }
                     }
                 }
             }
         }
     }
-
-    if (active && in->pending_single_tap && (now - in->last_tap_ms) > 450) {
-        in->pending_single_tap = 0;
-        if (action == 0) action = 1; /* 单击退出待机 */
-    }
     return action;
+}
+
+/* 处理各视图上的卡片点击，返回 1 表示需退出回原版，2 表示需立即重绘 */
+static int handle_tap(int view, int x, int y, rsd_state *st, int *theme)
+{
+    if (view == VIEW_WIDGETS) {
+        /* 右下卡片的 3 路继电器按钮：x1=248, y1=248, rx=268+i*60, ry=386, w=52, h=50 */
+        if (y >= 376 && y <= 448 && x >= 258 && x <= 452) {
+            for (int i = 0; i < 3; i++) {
+                int rx = 268 + i * 60;
+                if (x >= rx - 6 && x <= rx + 58) {
+                    int next = (st->relays[i] == 1) ? 0 : 1;
+                    if (rsd_set_relay(i + 1, next) == 0) {
+                        st->relays[i] = next;
+                        rsd_beep();
+                        return 2;
+                    }
+                }
+            }
+        }
+    } else if (view == VIEW_MEDIA) {
+        /* PREV(64..160), PLAY/PAUSE(178..302), NEXT(320..416), y=354..422 */
+        if (y >= 344 && y <= 432 && st->media_entity[0]) {
+            if (x >= 60 && x <= 164) {
+                rsd_ha_call_service("media_player", "media_previous_track", st->media_entity);
+                rsd_beep();
+                return 2;
+            } else if (x >= 174 && x <= 306) {
+                rsd_ha_call_service("media_player", "media_play_pause", st->media_entity);
+                snprintf(st->media_state, sizeof(st->media_state),
+                         strcmp(st->media_state, "playing") == 0 ? "paused" : "playing");
+                rsd_beep();
+                return 2;
+            } else if (x >= 316 && x <= 420) {
+                rsd_ha_call_service("media_player", "media_next_track", st->media_entity);
+                rsd_beep();
+                return 2;
+            }
+        }
+    } else if (view == VIEW_TILES) {
+        int xs[2] = { 20, 248 }, ys[2] = { 64, 268 };
+        for (int i = 0; i < st->tile_count && i < 4; i++) {
+            int tx = xs[i % 2], ty = ys[i / 2];
+            if (x >= tx && x <= tx + 212 && y >= ty && y <= ty + 188) {
+                rsd_ha_tile *tl = &st->tiles[i];
+                if (rsd_ha_call_service(tl->domain, "toggle", tl->entity_id) == 0) {
+                    tl->is_on = !tl->is_on;
+                    rsd_beep();
+                    return 2;
+                }
+            }
+        }
+    } else if (view == VIEW_CONTROLS) {
+        /* 1. 亮度条 (x=46..434, y=104..180) */
+        if (y >= 100 && y <= 184 && x >= 30 && x <= 450) {
+            int pct = (x - 46) * 100 / 388;
+            if (pct < 5) pct = 5;
+            if (pct > 100) pct = 100;
+            if (rsd_set_backlight(pct) == 0) {
+                st->backlight_pct = pct;
+                return 2;
+            }
+        }
+        /* 2. 主题切换卡 (20..232, 204..348) */
+        if (x >= 20 && x <= 232 && y >= 204 && y <= 348) {
+            *theme = (*theme + 1) % 3;
+            rsd_beep();
+            return 2;
+        }
+        /* 3. 蜂鸣器卡 (248..460, 204..348) */
+        if (x >= 248 && x <= 460 && y >= 204 && y <= 348) {
+            rsd_beep();
+            return 2;
+        }
+        /* 4. 退出回原版 (20..460, 368..452) */
+        if (x >= 20 && x <= 460 && y >= 368 && y <= 452) {
+            rsd_beep();
+            return 1;
+        }
+    }
+    return 0;
 }
 #endif
 
@@ -662,17 +785,17 @@ static void usage(const char *p)
 {
     fprintf(stderr,
         "用法: %s [选项]\n"
-        "  --idle N              无操作 N 秒后进入待机（默认 30；0=立即进入）\n"
-        "  --view 0..3           初始视图: 0=digital 1=analogue 2=widgets 3=media\n"
+        "  --idle N                  无操作 N 秒后进入 StandBy（默认 30；0=立即进入）\n"
+        "  --view 0..5               0=digital 1=analogue 2=widgets 3=media 4=tiles 5=controls\n"
         "  --theme classic|red|auto  主题模式（默认 auto，22:00-07:00 自动夜间红）\n"
-        "  --preview PATH.bmp    离线渲染一帧到 BMP 并退出（支持演示数据）\n"
-        "  --demo                使用内置演示数据（配 --preview 方便本机预览）\n", p);
+        "  --preview PATH.bmp        离线渲染一帧到 BMP 并退出\n"
+        "  --demo                    使用内置演示数据\n", p);
 }
 
 int main(int argc, char **argv)
 {
     int idle_sec = 30;
-    int view = VIEW_DIGITAL;
+    int view = VIEW_WIDGETS;
     int theme = THEME_AUTO;
     const char *preview_path = NULL;
     int use_demo = 0;
@@ -696,7 +819,7 @@ int main(int argc, char **argv)
             return 1;
         }
     }
-    if (view < 0 || view >= VIEW_COUNT) view = VIEW_DIGITAL;
+    if (view < 0 || view >= VIEW_COUNT) view = VIEW_WIDGETS;
     (void)idle_sec;
 
     rsd_canvas cv;
@@ -720,8 +843,6 @@ int main(int argc, char **argv)
             fprintf(stderr, "[rsd] 写入 %s 失败\n", preview_path);
             return 2;
         }
-        fprintf(stderr, "[rsd] 预览已导出到 %s (view=%d theme=%d)\n",
-                preview_path, view, theme);
         return 0;
     }
 
@@ -731,7 +852,7 @@ int main(int argc, char **argv)
 
     signal(SIGINT, on_sig);
     signal(SIGTERM, on_sig);
-    atexit(resume_gui_atexit);
+    atexit(release_grab_atexit);
 
     if (s1e_fb_open(&fb) != 0) {
         fprintf(stderr, "[rsd] 打不开 /dev/fb0\n");
@@ -747,13 +868,11 @@ int main(int argc, char **argv)
     int last_sec = -1;
     long last_data_ms = 0;
 
-    if (active) {
-        set_main_gui_paused(1);
-        usleep(40000);
-    }
+    if (active)
+        set_touch_grab(in.fd, 1);
 
-    fprintf(stderr, "[rsd] 启动完成 idle=%ds view=%d theme=%d\n",
-            idle_sec, view, theme);
+    fprintf(stderr, "[rsd] 启动完成 idle=%ds view=%d theme=%d (EVIOCGRAB=%d)\n",
+            idle_sec, view, theme, g_grabbed);
 
     while (!g_stop) {
         long now = now_ms();
@@ -763,34 +882,45 @@ int main(int argc, char **argv)
             if (idle_sec >= 0 && (now - in.last_activity_ms) >= (long)idle_sec * 1000L) {
                 active = 1;
                 last_sec = -1;
-                set_main_gui_paused(1);
-                usleep(40000);
-                fprintf(stderr, "[rsd] 空闲超时，进入 StandByRSD (view=%d)\n", view);
+                set_touch_grab(in.fd, 1);
+                fprintf(stderr, "[rsd] 进入 StandByRSD (view=%d)\n", view);
             } else {
                 usleep(80000);
                 continue;
             }
         } else {
-            if (act == 1) {
+            if (act == ACT_EXIT) {
                 active = 0;
                 in.last_activity_ms = now;
-                set_main_gui_paused(0);
-                fprintf(stderr, "[rsd] 触摸唤醒，退出 StandByRSD\n");
-                usleep(80000);
+                set_touch_grab(in.fd, 0);
+                fprintf(stderr, "[rsd] 横滑退出，归还原生界面\n");
+                usleep(120000);
                 continue;
-            } else if (act == 2) {
+            } else if (act == ACT_NEXT_VIEW) {
                 view = (view + 1) % VIEW_COUNT;
                 last_sec = -1;
-            } else if (act == 3) {
+            } else if (act == ACT_PREV_VIEW) {
                 view = (view + VIEW_COUNT - 1) % VIEW_COUNT;
                 last_sec = -1;
-            } else if (act == 4) {
+            } else if (act == ACT_DBL_TAP) {
                 theme = (theme == THEME_RED) ? THEME_CLASSIC : THEME_RED;
                 last_sec = -1;
+            } else if (act == ACT_TAP) {
+                int r = handle_tap(view, in.tap_x, in.tap_y, &st, &theme);
+                if (r == 1) {
+                    active = 0;
+                    in.last_activity_ms = now;
+                    set_touch_grab(in.fd, 0);
+                    fprintf(stderr, "[rsd] 点击退出，归还原生界面\n");
+                    usleep(120000);
+                    continue;
+                } else if (r == 2) {
+                    last_sec = -1;
+                }
             }
         }
 
-        if (now - last_data_ms >= 20000L) {
+        if (now - last_data_ms >= 15000L) {
             last_data_ms = now;
             if (!use_demo) {
                 rsd_state_poll_local(&st);
@@ -803,15 +933,15 @@ int main(int argc, char **argv)
         localtime_r(&tnow, &tm_now);
         if (tm_now.tm_sec != last_sec) {
             last_sec = tm_now.tm_sec;
-            feed_app_heartbeat();
             render_frame(&cv, view, theme, &tm_now, &st);
             s1e_fb_blit_rgb(&fb, cv.buf, RSD_W, RSD_H);
+            sync_web_fb_stream(cv.buf);
         }
 
-        usleep(50000);
+        usleep(40000);
     }
 
-    set_main_gui_paused(0);
+    set_touch_grab(in.fd, 0);
     if (in.fd >= 0) close(in.fd);
     s1e_fb_close(&fb);
     return 0;
