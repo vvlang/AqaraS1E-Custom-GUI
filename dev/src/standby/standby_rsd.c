@@ -22,6 +22,7 @@
 #include "rsd_ha_views.h"
 #include "rsd_layout.h"
 #include "rsd_photo.h"
+#include "rsd_overlay.h"
 #include "rsd_settings.h"
 #include "rsd_worldmap.h"
 
@@ -69,7 +70,11 @@ enum {
 #define PAGE_WIDGETS  1
 #define PAGE_CONTROLS 100
 #define PAGE_SETTINGS 101
+#define PAGE_PIN      102
 #define HA_EXTRA_CNT  6
+
+static rsd_notify g_nf;
+static rsd_pin    g_pin;
 
 static int total_main_pages(const rsd_layout *ly)
 {
@@ -970,10 +975,17 @@ static void render_frame(rsd_canvas *cv, int page, const rsd_prefs *pr,
 
     if (page == PAGE_CONTROLS) {
         render_controls(cv, t, st, pr->theme, reboot_armed, p);
+        if (g_nf.active) rsd_render_notify(cv, &g_nf, anim_t, p);
+        return;
+    }
+    if (page == PAGE_PIN) {
+        rsd_render_pin(cv, &g_pin, p);
+        if (g_nf.active) rsd_render_notify(cv, &g_nf, anim_t, p);
         return;
     }
     if (page == PAGE_SETTINGS) {
         rsd_render_settings_suite(cv, t, st, sctx, pr->default_view, pr->theme, pr->beep_on, p);
+        if (g_nf.active) rsd_render_notify(cv, &g_nf, anim_t, p);
         return;
     }
     if (page == PAGE_STANDBY) {
@@ -985,6 +997,7 @@ static void render_frame(rsd_canvas *cv, int page, const rsd_prefs *pr,
         default:           render_world(cv, now_utc, pr, p);               break;
         }
         draw_view_dots(cv, 0, total, p);
+        if (g_nf.active) rsd_render_notify(cv, &g_nf, anim_t, p);
         return;
     }
 
@@ -992,6 +1005,7 @@ static void render_frame(rsd_canvas *cv, int page, const rsd_prefs *pr,
     if (page == PAGE_WIDGETS) {
         render_widgets(cv, t, sub_sec, st, p);
         draw_view_dots(cv, page, total, p);
+        if (g_nf.active) rsd_render_notify(cv, &g_nf, anim_t, p);
         return;
     }
 
@@ -999,6 +1013,7 @@ static void render_frame(rsd_canvas *cv, int page, const rsd_prefs *pr,
     if (page >= 2 && page < 2 + lay_n) {
         rsd_render_layout_screen(cv, ly, page - 2, t, st, p);
         draw_view_dots(cv, page, total, p);
+        if (g_nf.active) rsd_render_notify(cv, &g_nf, anim_t, p);
         return;
     }
 
@@ -1014,6 +1029,7 @@ static void render_frame(rsd_canvas *cv, int page, const rsd_prefs *pr,
     default: render_tiles(cv, t, st, p);             break;
     }
     draw_view_dots(cv, page, total, p);
+    if (g_nf.active) rsd_render_notify(cv, &g_nf, anim_t, p);
 }
 
 /* ======================== 触摸输入与点击命中判定 ======================== */
@@ -1362,6 +1378,8 @@ int main(int argc, char **argv)
     int prev_view = view;
     int reboot_armed = 0;
     long last_web_ms = 0;
+    long last_ov_ms = 0;
+    rsd_pin_reload_if_changed(&g_pin);
 
     /* 30 FPS 滑动过渡动画状态 */
     int trans_active = 0;
@@ -1394,6 +1412,18 @@ int main(int argc, char **argv)
     while (!g_stop) {
         long t0 = now_ms();
         int act = input_poll(&in, 1);
+
+        if (t0 - last_ov_ms >= 300) {
+            last_ov_ms = t0;
+            rsd_pin_reload_if_changed(&g_pin);
+            if (rsd_notify_poll(&g_nf, t0, pr.beep_on)) {
+                if (sleeping && g_nf.active) {
+                    sleeping = 0;
+                    rsd_set_backlight(st.backlight_pct > 5 ? st.backlight_pct : 30);
+                }
+                dirty = 1;
+            }
+        }
 
         if (sleeping) {
             if (act != ACT_NONE) {
@@ -1452,6 +1482,25 @@ int main(int argc, char **argv)
                 prefs_save(&pr);
                 dirty = 1;
             } else if (act == ACT_TAP) {
+                if (g_nf.active) {
+                    rsd_tap_notify(in.tap_x, in.tap_y, &g_nf, pr.beep_on);
+                    dirty = 1;
+                } else if (view == PAGE_PIN) {
+                    int pr_res = rsd_tap_pin(in.tap_x, in.tap_y, &g_pin, pr.beep_on);
+                    if (pr_res == 2) {
+                        sctx.subpage = SET_SUB_GRID;
+                        sctx.confirm_arm = 0;
+                        view = PAGE_SETTINGS;
+                        sdx = -1;
+                        dirty = 1;
+                    } else if (pr_res == 3) {
+                        view = PAGE_CONTROLS;
+                        sdx = 1;
+                        dirty = 1;
+                    } else if (pr_res == 1) {
+                        dirty = 1;
+                    }
+                } else {
                 int r = handle_tap(view, in.tap_x, in.tap_y, &st, &pr, &sctx, &ly, &reboot_armed);
                 if (r == 1) {
                     int fd = open("/sys/class/pwm/pwmchip0/pwm0/enable", O_WRONLY);
@@ -1467,11 +1516,18 @@ int main(int argc, char **argv)
                     pthread_mutex_unlock(&g_st_mtx);
                     dirty = 1;
                 } else if (r == 3) {
-                    sctx.subpage = SET_SUB_GRID;
-                    sctx.confirm_arm = 0;
-                    view = PAGE_SETTINGS;
-                    sdx = -1;
-                    dirty = 1;
+                    if (g_pin.enabled) {
+                        rsd_pin_reset_input(&g_pin);
+                        view = PAGE_PIN;
+                        sdx = -1;
+                        dirty = 1;
+                    } else {
+                        sctx.subpage = SET_SUB_GRID;
+                        sctx.confirm_arm = 0;
+                        view = PAGE_SETTINGS;
+                        sdx = -1;
+                        dirty = 1;
+                    }
                 } else if (r == 4) {
                     view = PAGE_CONTROLS;
                     sdx = 1;
@@ -1480,9 +1536,10 @@ int main(int argc, char **argv)
                     g_poll_now = 1;
                     dirty = 1;
                 } else if (r == 6) {
-                    view = 1; /* 直达 layout_p0.json 第 1 屏（含 3 路实体开关） */
+                    view = 1; /* 直达经典综合卡片页 */
                     sdx = -1;
                     dirty = 1;
+                }
                 }
             }
 

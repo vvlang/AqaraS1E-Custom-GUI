@@ -46,62 +46,11 @@ else
     echo "[*] post_init.sh 已含自研启动补丁，跳过"
 fi
 
-# 幂等给 index.html 注入 StandByRSD 主题样式、夜间红切换按钮与「待机画面设置」入口
-python3 - "$STAGE/index.html" "$ROOT/dev/src/standby/rsd_web_theme.css" <<'PY'
-import re, sys
-p, css_path = sys.argv[1], sys.argv[2]
-html = open(p, "r", encoding="utf-8").read()
-css = open(css_path, "r", encoding="utf-8").read()
-
-# 1. 幂等注入 StandByRSD CSS 主题（放在 </style> 之前）
-css_block = f"/* RSD-WEB-THEME-BEGIN */\n{css}\n/* RSD-WEB-THEME-END */\n"
-if "/* RSD-WEB-THEME-BEGIN */" in html:
-    html = re.sub(r"/\* RSD-WEB-THEME-BEGIN \*/[\s\S]*?/\* RSD-WEB-THEME-END \*/\n?", css_block, html, count=1)
-else:
-    html = html.replace("</style>", css_block + "  </style>", 1)
-
-# 2. 幂等注入「待机画面设置」与「夜间红/经典黑」切换按钮
-marker = "首页可视化排版编辑器</button>"
-btn = '\n      <a class="tab-btn" style="text-decoration:none;background:rgba(255,159,10,0.14);color:#ff9f0a;border-color:rgba(255,159,10,0.35);" href="/standby_settings.html">🖼️ 待机画面设置</a>'
-if "standby_settings.html" not in html and marker in html:
-    html = html.replace(marker, marker + btn, 1)
-
-toggle_marker = '在线运行中</span>'
-toggle_btn = '\n      <button class="rsd-theme-toggle" id="rsdThemeToggle" type="button" onclick="window.__toggleRsdTheme()">🌙 夜间红</button>'
-if 'id="rsdThemeToggle"' not in html and toggle_marker in html:
-    html = html.replace(toggle_marker, toggle_marker + toggle_btn, 1)
-
-# 3. 幂等注入主题持久化脚本
-js_block = """<!-- RSD-THEME-JS-BEGIN -->
-<script>
-(function(){
-  function apply(m){
-    if(m==='red') document.documentElement.setAttribute('data-rsd-theme','red');
-    else document.documentElement.removeAttribute('data-rsd-theme');
-    var b=document.getElementById('rsdThemeToggle');
-    if(b) b.textContent=(m==='red')?'☀️ 经典黑':'🌙 夜间红';
-  }
-  window.__toggleRsdTheme=function(){
-    var next=(localStorage.getItem('rsd_web_theme')==='red')?'classic':'red';
-    localStorage.setItem('rsd_web_theme',next);
-    apply(next);
-  };
-  apply(localStorage.getItem('rsd_web_theme')||'classic');
-})();
-</script>
-<!-- RSD-THEME-JS-END -->
-"""
-if "<!-- RSD-THEME-JS-BEGIN -->" in html:
-    html = re.sub(r"<!-- RSD-THEME-JS-BEGIN -->[\s\S]*?<!-- RSD-THEME-JS-END -->\n?", js_block, html, count=1)
-else:
-    html = html.replace("</body>", js_block + "</body>", 1)
-
-open(p, "w", encoding="utf-8").write(html)
-print("[+] 已向 index.html 注入 StandByRSD 风格主题与夜间红切换")
-PY
+# 幂等给 index.html 注入 StandByRSD 主题样式、内嵌待机 Tab、夜间红切换与旧选项精简
+python3 "$ROOT/dev/tools/patch_index_rsd.py" "$STAGE/index.html"
 
 # 更新包内与仓库根的 version.json
-VERSION="v2.8.1"
+VERSION="v2.9.0"
 VER_CODE=20261227
 REL_DATE="2026-12-27"
 
