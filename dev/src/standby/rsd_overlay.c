@@ -210,6 +210,76 @@ int rsd_notify_poll(rsd_notify *nf, long now_ms, int beep_on)
     return 1;
 }
 
+int rsd_notify_watch_doorbell(rsd_notify *nf, const char *states_json,
+                              long now_ms, int beep_on)
+{
+    static char last_mvt[48] = "";
+    static int  inited = 0;
+
+    if (!nf || !states_json || !*states_json) return 0;
+
+    /* 查找带 motion_video_time 属性的智能猫眼实体 */
+    const char *p = strstr(states_json, "\"motion_video_time\"");
+    if (!p) return 0;
+
+    /* 向前找到所属 entity_id */
+    const char *scan = p;
+    const char *eid_pos = NULL;
+    while (scan > states_json && (p - scan) < 1500) {
+        if (strncmp(scan, "\"entity_id\"", 11) == 0) {
+            eid_pos = scan;
+            break;
+        }
+        scan--;
+    }
+    if (!eid_pos) return 0;
+
+    char eb[1600];
+    const char *next = strstr(eid_pos + 11, "\"entity_id\"");
+    size_t n = next ? (size_t)(next - eid_pos) : strlen(eid_pos);
+    if (n >= sizeof(eb)) n = sizeof(eb) - 1;
+    memcpy(eb, eid_pos, n);
+    eb[n] = '\0';
+
+    char eid[64] = "", mvt[48] = "", mtype[32] = "";
+    s1e_json_get_string(eb, "entity_id", eid, sizeof(eid));
+    s1e_json_get_string(eb, "motion_video_time", mvt, sizeof(mvt));
+    s1e_json_get_string(eb, "motion_video_type", mtype, sizeof(mtype));
+    if (!eid[0] || strncmp(eid, "camera.", 7) != 0 || !mvt[0]) return 0;
+
+    if (!inited) {
+        snprintf(last_mvt, sizeof(last_mvt), "%s", mvt);
+        inited = 1;
+        fprintf(stderr, "[doorbell] 已绑定自动监听 %s (基线时间: %s)\n", eid, last_mvt);
+        return 0;
+    }
+
+    if (strcmp(mvt, last_mvt) == 0) return 0;
+    snprintf(last_mvt, sizeof(last_mvt), "%s", mvt);
+
+    snprintf(nf->title, sizeof(nf->title), "智能猫眼提醒");
+    if (strcmp(mtype, "Ring") == 0 || strcmp(mtype, "Doorbell") == 0)
+        snprintf(nf->msg, sizeof(nf->msg), "有人按门铃 (%s)", mvt + (strlen(mvt) > 11 ? 11 : 0));
+    else if (strcmp(mtype, "Pass") == 0)
+        snprintf(nf->msg, sizeof(nf->msg), "门口有人经过 (%s)", mvt + (strlen(mvt) > 11 ? 11 : 0));
+    else if (strcmp(mtype, "Stay") == 0)
+        snprintf(nf->msg, sizeof(nf->msg), "门口有人停留 (%s)", mvt + (strlen(mvt) > 11 ? 11 : 0));
+    else
+        snprintf(nf->msg, sizeof(nf->msg), "门口检测到动态 (%s)", mvt + (strlen(mvt) > 11 ? 11 : 0));
+
+    nf->urgent = 1;
+    nf->is_temp_alarm = 0;
+    nf->active = 1;
+    nf->expire_ms = now_ms + 15000L;
+    nf->has_img = (rsd_fetch_camera_rgb(eid, nf->img_rgb, NOTIFY_IMG_W, NOTIFY_IMG_H) == 0) ? 1 : 0;
+
+    if (beep_on) {
+        rsd_beep(); usleep(120000); rsd_beep(); usleep(120000); rsd_beep();
+    }
+    fprintf(stderr, "[doorbell] 触发自动抓拍弹窗: %s | %s (img=%d)\n", eid, nf->msg, nf->has_img);
+    return 1;
+}
+
 void rsd_notify_dismiss(rsd_notify *nf)
 {
     if (!nf) return;

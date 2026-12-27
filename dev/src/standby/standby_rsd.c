@@ -198,13 +198,19 @@ static uint8_t g_canvas_buf[RSD_W * RSD_H * 3];
 typedef struct {
     const rsd_pages_cfg *cfg;
     rsd_state           *st;
+    long                 now_ms;
+    int                  beep_on;
 } ha_cb_ctx;
 
 static void on_ha_states_cb(const char *json, void *ud)
 {
     ha_cb_ctx *ctx = (ha_cb_ctx *)ud;
-    if (ctx && ctx->cfg && ctx->st)
+    if (ctx && ctx->cfg && ctx->st) {
         rsd_pages_apply_to_state(ctx->cfg, ctx->st, json);
+        if (ctx->now_ms > 0) {
+            rsd_notify_watch_doorbell(&g_nf, json, ctx->now_ms, ctx->beep_on);
+        }
+    }
 }
 
 #ifdef __linux__
@@ -269,19 +275,21 @@ static void *bg_poller_thread(void *arg)
             }
         }
 
-        if (!use_demo && (g_poll_now || now - last_poll >= 15000L)) {
+        if (!use_demo && (g_poll_now || now - last_poll >= 5000L)) {
             rsd_state tmp;
             rsd_pages_cfg pg_tmp;
+            int beep_on = 1;
             g_poll_now = 0;
             last_poll = now;
 
             pthread_mutex_lock(&g_st_mtx);
             tmp = g_shared_st;
             pg_tmp = g_shared_pg;
+            beep_on = g_shared_pr.beep_on;
             pthread_mutex_unlock(&g_st_mtx);
 
             rsd_state_poll_local(&tmp);
-            ha_cb_ctx hctx = { &pg_tmp, &tmp };
+            ha_cb_ctx hctx = { &pg_tmp, &tmp, now, beep_on };
             rsd_state_poll_ha_cb(&tmp, on_ha_states_cb, &hctx);
 
             pthread_mutex_lock(&g_st_mtx);
@@ -1385,7 +1393,7 @@ int main(int argc, char **argv)
     } else {
         rsd_state_init(&st);
         rsd_state_poll_local(&st);
-        ha_cb_ctx hctx = { &g_pages_cfg, &st };
+        ha_cb_ctx hctx = { &g_pages_cfg, &st, 0, pr.beep_on };
         rsd_state_poll_ha_cb(&st, on_ha_states_cb, &hctx);
     }
 

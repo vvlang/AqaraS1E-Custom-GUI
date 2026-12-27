@@ -39,6 +39,9 @@ typedef struct {
 
 /* 检查 /tmp/sys_notify.json 与高温告警文件，返回 1 表示有新通知触发 */
 int  rsd_notify_poll(rsd_notify *nf, long now_ms, int beep_on);
+/* 自动监听 HA 智能猫眼 (camera.* 带 motion_video_time 属性) 新动态并自动弹窗抓拍 */
+int  rsd_notify_watch_doorbell(rsd_notify *nf, const char *states_json,
+                               long now_ms, int beep_on);
 void rsd_notify_dismiss(rsd_notify *nf);
 void rsd_render_notify(rsd_canvas *cv, const rsd_notify *nf,
                        float anim_t, const rsd_palette *p);
