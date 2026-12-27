@@ -126,6 +126,13 @@ static long now_ms(void)
     return ts.tv_sec * 1000L + ts.tv_nsec / 1000000L;
 }
 
+/* 通知 s1e_standalone_app 立刻重绘并打开指定原生视图 */
+static void trigger_native_view(const char *flag_path)
+{
+    int fd = open(flag_path, O_WRONLY | O_CREAT | O_TRUNC, 0644);
+    if (fd >= 0) close(fd);
+}
+
 /* 防止 s1e_standalone_app 在 standby_sec 超时后把背光 PWM 关掉导致黑屏 */
 static void ensure_backlight_on(int pct)
 {
@@ -630,9 +637,10 @@ static void render_frame(rsd_canvas *cv, int view, int theme_mode,
 
 enum {
     ACT_NONE      = 0,
-    ACT_EXIT      = 1,   /* 横滑退出回原版 */
-    ACT_NEXT_VIEW = 2,   /* 上滑下一视图 */
-    ACT_PREV_VIEW = 3,   /* 下滑上一视图 */
+    ACT_EXIT_DASH = 1,   /* 左滑退出到原生主页 */
+    ACT_EXIT_CC   = 6,   /* 右滑或顶边下拉：直接拉出原生控制中心/兜底设置 */
+    ACT_NEXT_VIEW = 2,   /* 中部上滑下一视图 */
+    ACT_PREV_VIEW = 3,   /* 中部下滑上一视图 */
     ACT_DBL_TAP   = 4,   /* 双击切换主题 */
     ACT_TAP       = 5    /* 单击（携带坐标 tap_x, tap_y） */
 };
@@ -692,10 +700,14 @@ static int input_poll(rsd_input *in, int active)
                     int adx = dx < 0 ? -dx : dx;
                     int ady = dy < 0 ? -dy : dy;
 
-                    if (ady >= 110 && ady > adx * 2) {
+                    if (in->start_y < 64 && dy >= 100 && ady > adx) {
+                        /* 从屏幕最顶端下拉：直接拉出原生控制中心/兜底设置 */
+                        action = ACT_EXIT_CC;
+                    } else if (ady >= 110 && ady > adx * 2) {
                         action = (dy < 0) ? ACT_NEXT_VIEW : ACT_PREV_VIEW;
-                    } else if (adx >= 160 && adx > ady * 2) {
-                        action = ACT_EXIT;
+                    } else if (adx >= 140 && adx > ady * 2) {
+                        /* 右滑拉出控制中心/兜底设置，左滑切回原生主桌面 */
+                        action = (dx > 0) ? ACT_EXIT_CC : ACT_EXIT_DASH;
                     } else if (adx < 45 && ady < 45) {
                         in->tap_x = in->cur_x;
                         in->tap_y = in->cur_y;
@@ -800,7 +812,9 @@ static void usage(const char *p)
 {
     fprintf(stderr,
         "用法: %s [选项]\n"
-        "  --idle N                  无操作 N 秒后进入 StandBy（默认 30；0=立即进入）\n"
+        "  --idle N                  退出到原生界面后无操作 N 秒自动回到 StandBy（默认 45）\n"
+        "  --start-active            启动后立即进入 StandBy（默认开启）\n"
+        "  --wait-idle               启动后先停在原生界面，等空闲后再进入 StandBy\n"
         "  --view 0..5               0=digital 1=analogue 2=widgets 3=media 4=tiles 5=controls\n"
         "  --theme classic|red|auto  主题模式（默认 auto，22:00-07:00 自动夜间红）\n"
         "  --preview PATH.bmp        离线渲染一帧到 BMP 并退出\n"
@@ -809,7 +823,8 @@ static void usage(const char *p)
 
 int main(int argc, char **argv)
 {
-    int idle_sec = 30;
+    int idle_sec = 45;
+    int start_active = 1;
     int view = VIEW_WIDGETS;
     int theme = THEME_AUTO;
     const char *preview_path = NULL;
@@ -818,6 +833,10 @@ int main(int argc, char **argv)
     for (int i = 1; i < argc; i++) {
         if (!strcmp(argv[i], "--idle") && i + 1 < argc)
             idle_sec = atoi(argv[++i]);
+        else if (!strcmp(argv[i], "--start-active"))
+            start_active = 1;
+        else if (!strcmp(argv[i], "--wait-idle"))
+            start_active = 0;
         else if (!strcmp(argv[i], "--view") && i + 1 < argc)
             view = atoi(argv[++i]);
         else if (!strcmp(argv[i], "--theme") && i + 1 < argc) {
@@ -835,7 +854,9 @@ int main(int argc, char **argv)
         }
     }
     if (view < 0 || view >= VIEW_COUNT) view = VIEW_WIDGETS;
+    if (idle_sec < 5) idle_sec = 5;   /* 至少留 5 秒给用户在原生界面操作，避免立即反弹 */
     (void)idle_sec;
+    (void)start_active;
 
     rsd_canvas cv;
     gfx_init(&cv, g_canvas_buf, RSD_W, RSD_H);
@@ -879,36 +900,40 @@ int main(int argc, char **argv)
         return 4;
     }
 
-    int active = (idle_sec <= 0) ? 1 : 0;
+    int active = start_active ? 1 : 0;
     int last_sec = -1;
     long last_data_ms = 0;
 
     if (active)
         set_touch_grab(in.fd, 1);
 
-    fprintf(stderr, "[rsd] 启动完成 idle=%ds view=%d theme=%d (EVIOCGRAB=%d)\n",
-            idle_sec, view, theme, g_grabbed);
+    fprintf(stderr, "[rsd] 启动完成 start=%d idle=%ds view=%d theme=%d (EVIOCGRAB=%d)\n",
+            active, idle_sec, view, theme, g_grabbed);
 
     while (!g_stop) {
         long now = now_ms();
         int act = input_poll(&in, active);
 
         if (!active) {
-            if (idle_sec >= 0 && (now - in.last_activity_ms) >= (long)idle_sec * 1000L) {
+            if ((now - in.last_activity_ms) >= (long)idle_sec * 1000L) {
                 active = 1;
                 last_sec = -1;
                 set_touch_grab(in.fd, 1);
-                fprintf(stderr, "[rsd] 进入 StandByRSD (view=%d)\n", view);
+                fprintf(stderr, "[rsd] 空闲超时，回到 StandByRSD (view=%d)\n", view);
             } else {
                 usleep(80000);
                 continue;
             }
         } else {
-            if (act == ACT_EXIT) {
+            if (act == ACT_EXIT_CC || act == ACT_EXIT_DASH) {
                 active = 0;
                 in.last_activity_ms = now;
                 set_touch_grab(in.fd, 0);
-                fprintf(stderr, "[rsd] 横滑退出，归还原生界面\n");
+                trigger_native_view(act == ACT_EXIT_CC
+                                    ? "/tmp/open_cc_view"
+                                    : "/tmp/open_dashboard_view");
+                fprintf(stderr, "[rsd] 切出到原生%s，空闲 %ds 后自动返回 StandBy\n",
+                        act == ACT_EXIT_CC ? "控制中心" : "主桌面", idle_sec);
                 usleep(120000);
                 continue;
             } else if (act == ACT_NEXT_VIEW) {
@@ -926,7 +951,9 @@ int main(int argc, char **argv)
                     active = 0;
                     in.last_activity_ms = now;
                     set_touch_grab(in.fd, 0);
-                    fprintf(stderr, "[rsd] 点击退出，归还原生界面\n");
+                    trigger_native_view("/tmp/open_cc_view");
+                    fprintf(stderr, "[rsd] 点击切出到原生控制中心，空闲 %ds 后自动返回\n",
+                            idle_sec);
                     usleep(120000);
                     continue;
                 } else if (r == 2) {
