@@ -47,6 +47,11 @@ if [ -f /data/scripts/dev/cam_cgi ]; then
     cp -f /data/scripts/dev/cam_settings.html /tmp/www/cam_settings.html 2>/dev/null
     chmod +x /tmp/www/cgi-bin/cam_cgi 2>/dev/null
 fi
+if [ -f /data/scripts/dev/mcp_cgi ]; then
+    mkdir -p /tmp/www/cgi-bin
+    cp -f /data/scripts/dev/mcp_cgi /tmp/www/cgi-bin/mcp_cgi 2>/dev/null
+    chmod +x /tmp/www/cgi-bin/mcp_cgi 2>/dev/null
+fi
 if [ -f /data/scripts/dev/cam_view ]; then
     if ! pidof cam_view >/dev/null 2>&1; then
         nohup /data/scripts/dev/cam_view >/tmp/cam_view.log 2>&1 &

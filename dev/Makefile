@@ -57,7 +57,11 @@ PROGS := hello_fb snap_fast http_body_strip safe_png_recv
 
 # 摄像头程序由多个编译单元组成，需要单独规则
 CAM_DIR   := $(SRCDIR)/camera
-CAM_PROGS := cam_view touch_probe cam_probe
+CAM_PROGS := cam_view cam_cgi touch_probe cam_probe
+
+# MCP 服务端（CGI 零常驻，复用 s1e_conf）
+MCP_DIR   := $(SRCDIR)/mcp
+MCP_PROGS := mcp_cgi
 
 .PHONY: all clean check-toolchain inspect static dynamic test
 
@@ -70,7 +74,7 @@ dynamic:
 	@$(MAKE) --no-print-directory LINK_MODE=dynamic all-progs
 
 .PHONY: all-progs
-all-progs: $(addprefix $(BUILDDIR)/,$(PROGS)) $(addprefix $(BUILDDIR)/,$(CAM_PROGS))
+all-progs: $(addprefix $(BUILDDIR)/,$(PROGS)) $(addprefix $(BUILDDIR)/,$(CAM_PROGS)) $(addprefix $(BUILDDIR)/,$(MCP_PROGS))
 
 check-toolchain:
 	@if [ -z "$(CROSS_CC)" ]; then \
@@ -119,12 +123,33 @@ $(BUILDDIR)/cam_probe: $(CAM_DIR)/cam_probe.c $(CAM_DIR)/s1e_http.c $(CAM_DIR)/s
 	@echo "==> $@"
 	@ls -l $@ | awk '{print "    大小: " $$5 " 字节"}'
 
+$(BUILDDIR)/cam_cgi: $(CAM_DIR)/cam_cgi.c $(CAM_DIR)/s1e_http.c $(CAM_DIR)/s1e_conf.c
+	@mkdir -p $(BUILDDIR)
+	$(CROSS_CC) $(CFLAGS) -I$(CAM_DIR) \
+	    $(CAM_DIR)/cam_cgi.c $(CAM_DIR)/s1e_http.c $(CAM_DIR)/s1e_conf.c \
+	    -o $@ $(LDFLAGS)
+	@$(CROSS_STRIP) $@ 2>/dev/null || true
+	@echo "==> $@"
+	@file $@ | sed 's/^/    /'
+	@ls -l $@ | awk '{print "    大小: " $$5 " 字节"}'
+
+$(BUILDDIR)/mcp_cgi: $(MCP_DIR)/mcp_cgi.c $(CAM_DIR)/s1e_conf.c
+	@mkdir -p $(BUILDDIR)
+	$(CROSS_CC) $(CFLAGS) -I$(CAM_DIR) \
+	    $(MCP_DIR)/mcp_cgi.c $(CAM_DIR)/s1e_conf.c \
+	    -o $@ $(LDFLAGS)
+	@$(CROSS_STRIP) $@ 2>/dev/null || true
+	@echo "==> $@"
+	@file $@ | sed 's/^/    /'
+	@ls -l $@ | awk '{print "    大小: " $$5 " 字节"}'
+
 # 本机测试（不需要设备）
 test:
 	@sh scripts/run_tests.sh
 	@python3 scripts/test_png_recv.py
 	@python3 scripts/test_http.py
 	@python3 scripts/test_cgi.py
+	@python3 scripts/test_mcp.py
 
 # 打印产物的架构与链接信息，用于确认能跑在设备上
 # 用 readelf（交叉工具链自带，Linux/CI 上可用），不依赖 macOS 的 otool
