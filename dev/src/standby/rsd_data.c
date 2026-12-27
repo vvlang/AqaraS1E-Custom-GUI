@@ -34,6 +34,9 @@ void rsd_state_fill_demo(rsd_state *st)
     st->power_w = 19.9f;
     st->cpu_temp_c = 36;
     st->backlight_pct = 65;
+    st->mem_avail_mb = 18;
+    snprintf(st->ip_addr, sizeof(st->ip_addr), "10.0.0.119");
+    snprintf(st->wifi_ssid, sizeof(st->wifi_ssid), "LEDE");
     st->relays[0] = 0;
     st->relays[1] = 1;
     st->relays[2] = 1;
@@ -185,6 +188,45 @@ void rsd_state_poll_local(rsd_state *st)
             if (pct < 0) pct = 0;
             if (pct > 100) pct = 100;
             st->backlight_pct = pct;
+        }
+    }
+
+    {
+        FILE *f = fopen("/proc/meminfo", "r");
+        if (f) {
+            char line[128];
+            while (fgets(line, sizeof(line), f)) {
+                if (strncmp(line, "MemAvailable:", 13) == 0) {
+                    st->mem_avail_mb = (int)(atol(line + 13) / 1024L);
+                    break;
+                }
+            }
+            fclose(f);
+        }
+    }
+
+    {
+        char *w_argv[] = { "/usr/sbin/wpa_cli", "-i", "wlan0", "status", NULL };
+        char *w_argv2[] = { "/bin/wpa_cli", "-i", "wlan0", "status", NULL };
+        if (run_argv_quiet(w_argv, buf, sizeof(buf)) != 0)
+            run_argv_quiet(w_argv2, buf, sizeof(buf));
+        if (buf[0]) {
+            const char *p = strstr(buf, "ip_address=");
+            if (p) {
+                p += 11;
+                size_t n = strcspn(p, "\r\n");
+                if (n >= sizeof(st->ip_addr)) n = sizeof(st->ip_addr) - 1;
+                memcpy(st->ip_addr, p, n);
+                st->ip_addr[n] = '\0';
+            }
+            p = strstr(buf, "\nssid=");
+            if (p) {
+                p += 6;
+                size_t n = strcspn(p, "\r\n");
+                if (n >= sizeof(st->wifi_ssid)) n = sizeof(st->wifi_ssid) - 1;
+                memcpy(st->wifi_ssid, p, n);
+                st->wifi_ssid[n] = '\0';
+            }
         }
     }
 

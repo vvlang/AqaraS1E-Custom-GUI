@@ -30,6 +30,9 @@ typedef struct {
     float power_w;
     int   cpu_temp_c;
     int   backlight_pct;
+    int   mem_avail_mb;
+    char  ip_addr[24];
+    char  wifi_ssid[24];
     int   relays[3];          /* 0=关, 1=开, -1=未知 */
 
     /* HA 天气 */

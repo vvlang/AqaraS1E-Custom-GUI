@@ -564,64 +564,80 @@ static void render_tiles(rsd_canvas *cv, const struct tm *t,
     draw_view_dots(cv, VIEW_TILES, p);
 }
 
-/* ======================== View 5: Quick Controls (快捷控制页) ======================== */
+/* ======================== View 5: StandByRSD 控制中心与兜底设置 ======================== */
 
 static void render_controls(rsd_canvas *cv, const struct tm *t,
-                            const rsd_state *st, int theme_mode, const rsd_palette *p)
+                            const rsd_state *st, int theme_mode,
+                            int reboot_armed, const rsd_palette *p)
 {
-    char hdr[32], bbuf[24];
+    char hdr[32], bbuf[24], net_line[32], mem_line[32];
     gfx_clear(cv, p->bg);
 
-    snprintf(hdr, sizeof(hdr), "QUICK CONTROLS  %02d:%02d", t->tm_hour, t->tm_min);
-    gfx_draw_text_center(cv, 240, 24, hdr, 2, p->secondary, 235);
+    snprintf(hdr, sizeof(hdr), "CONTROL CENTER  %02d:%02d", t->tm_hour, t->tm_min);
+    gfx_draw_text_center(cv, 240, 22, hdr, 2, p->secondary, 235);
 
-    /* 1. 顶部背光亮度条卡片 (y=64..186) */
-    draw_card(cv, 20.0f, 64.0f, 440.0f, 122.0f, p);
-    gfx_draw_text(cv, 44, 86, "BACKLIGHT", 2, p->secondary, 235);
+    /* 1. 顶部：背光亮度条卡片 (y=56..168) */
+    draw_card(cv, 20.0f, 56.0f, 440.0f, 112.0f, p);
+    gfx_draw_text(cv, 44, 76, "BACKLIGHT", 2, p->secondary, 235);
     snprintf(bbuf, sizeof(bbuf), "%d%%", st->backlight_pct);
-    gfx_draw_text(cv, 372, 86, bbuf, 2, p->accent, 255);
+    gfx_draw_text(cv, 372, 76, bbuf, 2, p->accent, 255);
     {
-        float sx = 46.0f, sy = 142.0f, sw = 388.0f;
+        float sx = 46.0f, sy = 128.0f, sw = 388.0f;
         float fill = sw * (float)st->backlight_pct / 100.0f;
-        gfx_capsule(cv, sx, sy, sx + sw, sy, 14.0f, p->bg, 255);
-        gfx_capsule(cv, sx, sy, sx + (fill < 24.0f ? 24.0f : fill), sy, 14.0f, p->accent, 240);
-        gfx_fill_circle(cv, sx + fill, sy, 17.0f, p->primary, 255);
+        gfx_capsule(cv, sx, sy, sx + sw, sy, 13.0f, p->bg, 255);
+        gfx_capsule(cv, sx, sy, sx + (fill < 24.0f ? 24.0f : fill), sy, 13.0f, p->accent, 240);
+        gfx_fill_circle(cv, sx + fill, sy, 16.0f, p->primary, 255);
     }
 
-    /* 2. 中间双卡：主题切换 (左) + 蜂鸣器 (右) (y=204..348) */
-    draw_card(cv, 20.0f, 204.0f, 212.0f, 144.0f, p);
-    gfx_draw_text(cv, 44, 228, "THEME", 2, p->secondary, 230);
+    /* 2. 中间双卡：主题切换 (左) + 系统/网络信息 (右) (y=184..332) */
+    draw_card(cv, 20.0f, 184.0f, 212.0f, 148.0f, p);
+    gfx_draw_text(cv, 42, 206, "THEME", 2, p->secondary, 230);
     {
         const char *tn = (theme_mode == THEME_RED) ? "RED DARK" :
                          (theme_mode == THEME_CLASSIC ? "CLASSIC" : "AUTO");
-        gfx_draw_text(cv, 44, 272, tn, 3, p->accent, 255);
-        gfx_draw_text(cv, 44, 314, "TAP TO CYCLE", 2, p->muted, 220);
+        gfx_draw_text(cv, 42, 248, tn, 3, p->accent, 255);
+        gfx_draw_text(cv, 42, 294, "TAP TO CYCLE", 2, p->muted, 220);
     }
 
-    draw_card(cv, 248.0f, 204.0f, 212.0f, 144.0f, p);
-    gfx_draw_text(cv, 272, 228, "BEEPER", 2, p->secondary, 230);
-    gfx_draw_text(cv, 272, 272, "SOUND", 3, p->primary, 255);
-    gfx_draw_text(cv, 272, 314, "TAP TO BEEP", 2, p->muted, 220);
+    draw_card(cv, 248.0f, 184.0f, 212.0f, 148.0f, p);
+    gfx_draw_text(cv, 270, 206, "SYSTEM", 2, p->secondary, 230);
+    snprintf(net_line, sizeof(net_line), "%.14s", st->ip_addr[0] ? st->ip_addr : "OFFLINE");
+    gfx_draw_text(cv, 270, 242, net_line, 2, p->primary, 250);
+    snprintf(mem_line, sizeof(mem_line), "RAM %dM  %d^C", st->mem_avail_mb, st->cpu_temp_c);
+    gfx_draw_text(cv, 270, 272, mem_line, 2, p->accent, 235);
+    gfx_draw_text(cv, 270, 300, st->wifi_ssid[0] ? st->wifi_ssid : "WIFI", 2, p->muted, 220);
 
-    /* 3. 底部：一键切回原生主界面 (y=368..452) */
-    gfx_fill_rrect(cv, 20.0f, 368.0f, 440.0f, 84.0f, 28.0f, p->card, 255);
-    gfx_stroke_rrect(cv, 20.0f, 368.0f, 440.0f, 84.0f, 28.0f, 1.8f, p->alert, 220);
-    gfx_draw_text_center(cv, 240, 402, "EXIT TO NATIVE GUI", 3, p->alert, 250);
+    /* 3. 底部三键：BEEP / REBOOT(双击确认) / NATIVE(深层兜底) (y=348..452) */
+    draw_card(cv, 20.0f, 348.0f, 136.0f, 104.0f, p);
+    gfx_draw_text_center(cv, 88, 384, "BEEP", 2, p->primary, 245);
+    gfx_draw_text_center(cv, 88, 414, "TEST", 2, p->muted, 210);
+
+    gfx_fill_rrect(cv, 172.0f, 348.0f, 136.0f, 104.0f, 32.0f,
+                   reboot_armed ? p->alert : p->card, reboot_armed ? 235 : 255);
+    gfx_stroke_rrect(cv, 172.0f, 348.0f, 136.0f, 104.0f, 32.0f, 1.6f, p->alert, 220);
+    gfx_draw_text_center(cv, 240, 384, reboot_armed ? "CONFIRM" : "REBOOT", 2,
+                         reboot_armed ? p->bg : p->alert, 255);
+    gfx_draw_text_center(cv, 240, 414, reboot_armed ? "TAP AGAIN" : "SYSTEM", 2,
+                         reboot_armed ? p->bg : p->muted, 220);
+
+    draw_card(cv, 324.0f, 348.0f, 136.0f, 104.0f, p);
+    gfx_draw_text_center(cv, 392, 384, "NATIVE", 2, p->secondary, 245);
+    gfx_draw_text_center(cv, 392, 414, "FALLBACK", 2, p->muted, 210);
 
     draw_view_dots(cv, VIEW_CONTROLS, p);
 }
 
 static void render_frame(rsd_canvas *cv, int view, int theme_mode,
-                         const struct tm *t, const rsd_state *st)
+                         int reboot_armed, const struct tm *t, const rsd_state *st)
 {
     const rsd_palette *p = pick_palette(theme_mode, t);
     switch (view % VIEW_COUNT) {
-    case VIEW_ANALOGUE: render_analogue(cv, t, st, p);             break;
-    case VIEW_WIDGETS:  render_widgets(cv, t, st, p);              break;
-    case VIEW_MEDIA:    render_media(cv, t, st, p);                break;
-    case VIEW_TILES:    render_tiles(cv, t, st, p);                break;
-    case VIEW_CONTROLS: render_controls(cv, t, st, theme_mode, p); break;
-    default:            render_digital(cv, t, st, p);              break;
+    case VIEW_ANALOGUE: render_analogue(cv, t, st, p);                           break;
+    case VIEW_WIDGETS:  render_widgets(cv, t, st, p);                            break;
+    case VIEW_MEDIA:    render_media(cv, t, st, p);                              break;
+    case VIEW_TILES:    render_tiles(cv, t, st, p);                              break;
+    case VIEW_CONTROLS: render_controls(cv, t, st, theme_mode, reboot_armed, p); break;
+    default:            render_digital(cv, t, st, p);                            break;
     }
 }
 
@@ -727,7 +743,7 @@ static int input_poll(rsd_input *in, int active)
 }
 
 /* 处理各视图上的卡片点击，返回 1 表示需退出回原版，2 表示需立即重绘 */
-static int handle_tap(int view, int x, int y, rsd_state *st, int *theme)
+static int handle_tap(int view, int x, int y, rsd_state *st, int *theme, int *reboot_armed)
 {
     if (view == VIEW_WIDGETS) {
         /* 右下卡片的 3 路继电器按钮：x1=248, y1=248, rx=268+i*60, ry=386, w=52, h=50 */
@@ -777,32 +793,45 @@ static int handle_tap(int view, int x, int y, rsd_state *st, int *theme)
             }
         }
     } else if (view == VIEW_CONTROLS) {
-        /* 1. 亮度条 (x=46..434, y=104..180) */
-        if (y >= 100 && y <= 184 && x >= 30 && x <= 450) {
+        if (y >= 88 && y <= 168 && x >= 30 && x <= 450) {
             int pct = (x - 46) * 100 / 388;
             if (pct < 5) pct = 5;
             if (pct > 100) pct = 100;
+            *reboot_armed = 0;
             if (rsd_set_backlight(pct) == 0) {
                 st->backlight_pct = pct;
                 return 2;
             }
         }
-        /* 2. 主题切换卡 (20..232, 204..348) */
-        if (x >= 20 && x <= 232 && y >= 204 && y <= 348) {
+        if (x >= 20 && x <= 232 && y >= 184 && y <= 332) {
+            *reboot_armed = 0;
             *theme = (*theme + 1) % 3;
             rsd_beep();
             return 2;
         }
-        /* 3. 蜂鸣器卡 (248..460, 204..348) */
-        if (x >= 248 && x <= 460 && y >= 204 && y <= 348) {
+        if (x >= 20 && x <= 156 && y >= 348 && y <= 452) {
+            *reboot_armed = 0;
             rsd_beep();
             return 2;
         }
-        /* 4. 退出回原版 (20..460, 368..452) */
-        if (x >= 20 && x <= 460 && y >= 368 && y <= 452) {
+        if (x >= 172 && x <= 308 && y >= 348 && y <= 452) {
+            if (*reboot_armed) {
+                rsd_beep();
+                sync();
+                execl("/sbin/reboot", "reboot", (char *)NULL);
+                (void)system("reboot");
+            } else {
+                *reboot_armed = 1;
+                rsd_beep();
+                return 2;
+            }
+        }
+        if (x >= 324 && x <= 460 && y >= 348 && y <= 452) {
+            *reboot_armed = 0;
             rsd_beep();
             return 1;
         }
+        *reboot_armed = 0;
     }
     return 0;
 }
@@ -874,7 +903,7 @@ int main(int argc, char **argv)
         time_t now = time(NULL);
         struct tm tm_now;
         localtime_r(&now, &tm_now);
-        render_frame(&cv, view, theme, &tm_now, &st);
+        render_frame(&cv, view, theme, 0, &tm_now, &st);
         if (gfx_save_bmp(&cv, preview_path) != 0) {
             fprintf(stderr, "[rsd] 写入 %s 失败\n", preview_path);
             return 2;
@@ -902,6 +931,8 @@ int main(int argc, char **argv)
 
     int active = start_active ? 1 : 0;
     int last_sec = -1;
+    int prev_view = view;
+    int reboot_armed = 0;
     long last_data_ms = 0;
 
     if (active)
@@ -925,34 +956,44 @@ int main(int argc, char **argv)
                 continue;
             }
         } else {
-            if (act == ACT_EXIT_CC || act == ACT_EXIT_DASH) {
+            if (act == ACT_EXIT_CC) {
+                reboot_armed = 0;
+                if (view != VIEW_CONTROLS) {
+                    prev_view = view;
+                    view = VIEW_CONTROLS;
+                } else {
+                    view = prev_view;
+                }
+                last_sec = -1;
+            } else if (act == ACT_EXIT_DASH) {
+                reboot_armed = 0;
                 active = 0;
                 in.last_activity_ms = now;
                 set_touch_grab(in.fd, 0);
-                trigger_native_view(act == ACT_EXIT_CC
-                                    ? "/tmp/open_cc_view"
-                                    : "/tmp/open_dashboard_view");
-                fprintf(stderr, "[rsd] 切出到原生%s，空闲 %ds 后自动返回 StandBy\n",
-                        act == ACT_EXIT_CC ? "控制中心" : "主桌面", idle_sec);
+                trigger_native_view("/tmp/open_dashboard_view");
+                fprintf(stderr, "[rsd] 左滑切出到原生主桌面，空闲 %ds 后自动返回 StandBy\n", idle_sec);
                 usleep(120000);
                 continue;
             } else if (act == ACT_NEXT_VIEW) {
+                reboot_armed = 0;
                 view = (view + 1) % VIEW_COUNT;
                 last_sec = -1;
             } else if (act == ACT_PREV_VIEW) {
+                reboot_armed = 0;
                 view = (view + VIEW_COUNT - 1) % VIEW_COUNT;
                 last_sec = -1;
             } else if (act == ACT_DBL_TAP) {
+                reboot_armed = 0;
                 theme = (theme == THEME_RED) ? THEME_CLASSIC : THEME_RED;
                 last_sec = -1;
             } else if (act == ACT_TAP) {
-                int r = handle_tap(view, in.tap_x, in.tap_y, &st, &theme);
+                int r = handle_tap(view, in.tap_x, in.tap_y, &st, &theme, &reboot_armed);
                 if (r == 1) {
                     active = 0;
                     in.last_activity_ms = now;
                     set_touch_grab(in.fd, 0);
                     trigger_native_view("/tmp/open_cc_view");
-                    fprintf(stderr, "[rsd] 点击切出到原生控制中心，空闲 %ds 后自动返回\n",
+                    fprintf(stderr, "[rsd] 点击 NATIVE 切出到原版控制中心，空闲 %ds 后自动返回\n",
                             idle_sec);
                     usleep(120000);
                     continue;
@@ -976,7 +1017,7 @@ int main(int argc, char **argv)
         if (tm_now.tm_sec != last_sec) {
             last_sec = tm_now.tm_sec;
             ensure_backlight_on(st.backlight_pct);
-            render_frame(&cv, view, theme, &tm_now, &st);
+            render_frame(&cv, view, theme, reboot_armed, &tm_now, &st);
             s1e_fb_blit_rgb(&fb, cv.buf, RSD_W, RSD_H);
             sync_web_fb_stream(cv.buf);
         }
