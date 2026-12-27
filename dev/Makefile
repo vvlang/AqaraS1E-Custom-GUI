@@ -63,6 +63,10 @@ CAM_PROGS := cam_view cam_cgi touch_probe cam_probe
 MCP_DIR   := $(SRCDIR)/mcp
 MCP_PROGS := mcp_cgi
 
+# StandByRSD 待机界面（iOS StandBy 风格，4 视图 + Classic/Red Dark 双主题）
+RSD_DIR   := $(SRCDIR)/standby
+RSD_PROGS := standby_rsd
+
 .PHONY: all clean check-toolchain inspect static dynamic test
 
 all: check-toolchain dynamic
@@ -74,7 +78,7 @@ dynamic:
 	@$(MAKE) --no-print-directory LINK_MODE=dynamic all-progs
 
 .PHONY: all-progs
-all-progs: $(addprefix $(BUILDDIR)/,$(PROGS)) $(addprefix $(BUILDDIR)/,$(CAM_PROGS)) $(addprefix $(BUILDDIR)/,$(MCP_PROGS))
+all-progs: $(addprefix $(BUILDDIR)/,$(PROGS)) $(addprefix $(BUILDDIR)/,$(CAM_PROGS)) $(addprefix $(BUILDDIR)/,$(MCP_PROGS)) $(addprefix $(BUILDDIR)/,$(RSD_PROGS))
 
 check-toolchain:
 	@if [ -z "$(CROSS_CC)" ]; then \
@@ -138,6 +142,19 @@ $(BUILDDIR)/mcp_cgi: $(MCP_DIR)/mcp_cgi.c $(CAM_DIR)/s1e_conf.c
 	$(CROSS_CC) $(CFLAGS) -I$(CAM_DIR) \
 	    $(MCP_DIR)/mcp_cgi.c $(CAM_DIR)/s1e_conf.c \
 	    -o $@ $(LDFLAGS)
+	@$(CROSS_STRIP) $@ 2>/dev/null || true
+	@echo "==> $@"
+	@file $@ | sed 's/^/    /'
+	@ls -l $@ | awk '{print "    大小: " $$5 " 字节"}'
+
+$(BUILDDIR)/standby_rsd: $(RSD_DIR)/standby_rsd.c $(RSD_DIR)/rsd_gfx.c \
+                         $(RSD_DIR)/rsd_data.c $(CAM_DIR)/s1e_conf.c \
+                         $(CAM_DIR)/s1e_http.c $(CAM_DIR)/s1e_fb.c
+	@mkdir -p $(BUILDDIR)
+	$(CROSS_CC) $(CFLAGS) -I$(CAM_DIR) -I$(RSD_DIR) \
+	    $(RSD_DIR)/standby_rsd.c $(RSD_DIR)/rsd_gfx.c $(RSD_DIR)/rsd_data.c \
+	    $(CAM_DIR)/s1e_conf.c $(CAM_DIR)/s1e_http.c $(CAM_DIR)/s1e_fb.c \
+	    -lm -o $@ $(LDFLAGS)
 	@$(CROSS_STRIP) $@ 2>/dev/null || true
 	@echo "==> $@"
 	@file $@ | sed 's/^/    /'
