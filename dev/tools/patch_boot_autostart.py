@@ -58,6 +58,9 @@ if [ -f /data/scripts/dev/cam_view ]; then
     fi
 fi
 if [ -f /data/scripts/dev/standby_rsd ]; then
+    # 等 s1e_standalone_app 完成 MI_DISP/MI_PANEL 硬件初始化后接管屏幕
+    sleep 2
+    killall s1e_standalone_app 2>/dev/null
     if ! pidof standby_rsd >/dev/null 2>&1; then
         nohup /data/scripts/dev/standby_rsd --start-active >/tmp/standby_rsd.log 2>&1 &
     fi
@@ -69,10 +72,24 @@ BLOCK_KEEPALIVE = """    # ==== S1E-DEV-EXT BEGIN (keepalive)
     if [ -f /data/scripts/dev/cam_view ] && ! pidof cam_view >/dev/null 2>&1; then
         nohup /data/scripts/dev/cam_view >/tmp/cam_view.log 2>&1 &
     fi
-    if [ -f /data/scripts/dev/standby_rsd ] && ! pidof standby_rsd >/dev/null 2>&1; then
-        nohup /data/scripts/dev/standby_rsd --start-active >/tmp/standby_rsd.log 2>&1 &
-    fi
     # ==== S1E-DEV-EXT END ===="""
+
+# --- 替换 C：当 standby_rsd 存在时接管 1.1 UI 看门狗，不再拉起旧版 s1e_standalone_app ---
+ANCHOR_UI_WD = """    APP_PID=$(pidof s1e_standalone_app 2>/dev/null)
+    if [ -z "$APP_PID" ]; then
+        nohup /data/scripts/s1e_standalone_app >/tmp/app.log 2>&1 &
+        echo "$NOW_MONO" > /tmp/app_heartbeat"""
+
+REPLACE_UI_WD = """    APP_PID=$(pidof s1e_standalone_app 2>/dev/null)
+    if [ -f /data/scripts/dev/standby_rsd ]; then
+        [ -n "$APP_PID" ] && killall s1e_standalone_app 2>/dev/null
+        if ! pidof standby_rsd >/dev/null 2>&1; then
+            nohup /data/scripts/dev/standby_rsd --start-active >/tmp/standby_rsd.log 2>&1 &
+        fi
+        echo "$NOW_MONO" > /tmp/app_heartbeat
+    elif [ -z "$APP_PID" ]; then
+        nohup /data/scripts/s1e_standalone_app >/tmp/app.log 2>&1 &
+        echo "$NOW_MONO" > /tmp/app_heartbeat"""
 
 # 锚点：必须唯一命中的整块（含缩进差异的区分）
 ANCHOR_BOOT = """if ! pidof ha_daemon >/dev/null 2>&1; then
@@ -95,7 +112,8 @@ def patch(text: str) -> str:
 
     # 锚点唯一性检查
     for name, anchor in (("启动区 ha_daemon", ANCHOR_BOOT),
-                         ("守护区 web_telnetd", ANCHOR_KEEPALIVE)):
+                         ("守护区 web_telnetd", ANCHOR_KEEPALIVE),
+                         ("UI 看门狗 s1e_standalone_app", ANCHOR_UI_WD)):
         n = text.count(anchor)
         if n != 1:
             fail(f"锚点「{name}」命中 {n} 次，期望 1 次。\n"
@@ -104,6 +122,7 @@ def patch(text: str) -> str:
     text = text.replace(ANCHOR_BOOT, ANCHOR_BOOT + "\n\n" + BLOCK_BOOT, 1)
     text = text.replace(ANCHOR_KEEPALIVE,
                         ANCHOR_KEEPALIVE + "\n" + BLOCK_KEEPALIVE, 1)
+    text = text.replace(ANCHOR_UI_WD, REPLACE_UI_WD, 1)
 
     # 语法自检：用 sh -n 检查（若系统有 sh）
     if shutil.which("sh"):
