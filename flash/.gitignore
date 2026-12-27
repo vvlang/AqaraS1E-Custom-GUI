@@ -1,0 +1,19 @@
+# 刷机镜像的固件二进制与上游整包体积巨大（~570MB），不入 git 仓库。
+# 需要时在本目录执行 ./scripts/mirror.sh 重新拉取（校验值见 MANIFEST.sha256）。
+
+# SourceForge 的 ARM 静态 curl
+binaries/
+
+# 官方 kernel / rootfs 固件
+firmware/original/
+firmware/modified/
+
+# 官方整包 OTA 固件
+firmware/stock/
+
+# 本仓库 GUI 发布包
+gui/*.tar.gz
+gui/*.tar.gz.sha256
+
+# 上游仓库的非固件部分（README / homeassistant / themes / images）
+upstream/

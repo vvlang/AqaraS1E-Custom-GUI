@@ -1,0 +1,54 @@
+# Aqara S1E 固件 MD5 对照表
+# 用途：s1e_update_local.sh 用 S1E_VERSION / S1E_KERNEL_MD5SUM /
+#       S1E_ROOTFS_MD5SUM / S1E_MODIFIED_ROOTFS_MD5SUM 覆盖脚本内置值来刷历史版本。
+# 生成时间: 2026-10-28   上游: https://github.com/niceboygithub/AqaraSmartSwitchS1E
+
+[2.0.6_0000]
+  kernel           de202a2bfa1ecaaf05dc397d688bdfdd  kernel_2.0.6_0000
+  rootfs           285a4feadac93357ac843e4f0489cb4f  rootfs_2.0.6_0000.sqfs
+  rootfs_modified  fd99afe4d2dc70bef356975a27432958  rootfs_2.0.6_0000_modified.sqfs
+
+[2.0.7_0008]
+  kernel           18ff05bb61a796f10b6a31b2922a0c27  kernel_2.0.7_0008
+  rootfs           a182fd754efaa56fd92bfa02ba9eabbf  rootfs_2.0.7_0008.sqfs
+  rootfs_modified  07f87aeec09ca4012fa67b066b79d58f  rootfs_2.0.7_0008_modified.sqfs
+
+[2.0.7_0010]
+  kernel           4978ec516b716b50d3cdce2b204f16e1  kernel_2.0.7_0010
+  rootfs           806cbd95b22738d1e02d224df29eb11c  rootfs_2.0.7_0010.sqfs
+  rootfs_modified  46e2adc9902c6972a021cf234c06c4ce  rootfs_2.0.7_0010_modified.sqfs
+
+[2.0.8_0002]
+  kernel           3158b8c44d03a991552806fb694ea43d  kernel_2.0.8_0002
+  rootfs           8acfd55b72c8297a33e71a5bc322e388  rootfs_2.0.8_0002.sqfs
+  rootfs_modified  04616ea0909077651e85c0772e817e25  rootfs_2.0.8_0002_modified.sqfs
+
+[2.0.9_0002]
+  kernel           6f39832c0cdf00acc08ff31093e8939e  kernel_2.0.9_0002
+  rootfs           cf8c2e7c233c6600751bca65668256c1  rootfs_2.0.9_0002.sqfs
+  rootfs_modified  389dbcac370a4ad704a6431f5ed2cea6  rootfs_2.0.9_0002_modified.sqfs
+
+[2.0.9_0006]
+  kernel           fbee425202047eea19414051ec9a07a2  kernel_2.0.9_0006
+  rootfs           12b237a0a301e46cf08c1e821732b789  rootfs_2.0.9_0006.sqfs
+  rootfs_modified  36a2f7efff3872f75f988c080f70cb39  rootfs_2.0.9_0006_modified.sqfs
+
+[2.2.0_0000]
+  kernel           81f359df9acfd4adcff9f62ab7056e22  kernel_2.2.0_0000
+  rootfs           fffc2458db657fb8f743671bcb23387e  rootfs_2.2.0_0000.sqfs
+  rootfs_modified  a6437c35e771bed9b71d987f8e276b26  rootfs_2.2.0_0000_modified.sqfs
+
+[2.2.1_0000]
+  kernel           56586901ad7d78bc1a1b03116f6b5e53  kernel_2.2.1_0000
+  rootfs           df58d9ece9a45c4b127d174ccaa093eb  rootfs_2.2.1_0000.sqfs
+  rootfs_modified  71f66e9fbbb4d9895f535b7cb00ff35c  rootfs_2.2.1_0000_modified.sqfs
+
+[2.2.2_0003]
+  kernel           2e1e3614b7c95d9c0b2fa4cef2c414b0  kernel_2.2.2_0003
+  rootfs           82a7b204eb5e976b702c176833c5f806  rootfs_2.2.2_0003.sqfs
+  rootfs_modified  7a1c9afaef685c02760d36b7e9acc8c7  rootfs_2.2.2_0003_modified.sqfs
+
+[2.2.2_0006]
+  kernel           78fee1342495b44bdf6dc0cd28e6207e  kernel_2.2.2_0006
+  rootfs           f56cbf9954fd3f4ebfae0e829737a4c8  rootfs_2.2.2_0006.sqfs
+  rootfs_modified  20e6d27dea05a2c382e0276456771ff6  rootfs_2.2.2_0006_modified.sqfs

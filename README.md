@@ -173,6 +173,22 @@ chmod a+x /tmp/s1e_update.sh && /tmp/s1e_update.sh
 
 固件刷写完成并重启后，S1E 将常驻开启 **Telnet 23 端口**。
 
+> [!TIP]
+> **离线镜像（推荐，不依赖 GitHub / SourceForge 可用性）**
+>
+> 仓库的 [`flash/`](./flash/) 目录已把上面这条链路用到的**全部脚本与全部下载物**镜像到本地：
+> `s1e_update.sh`、ARM 静态 `curl`、10 个版本的官方 `kernel` + `rootfs`、10 个开 Telnet 的修改版 `rootfs`、
+> 8 个官方整包 OTA 固件，以及本仓库的 GUI 发布包。
+>
+> ```bash
+> cd flash && ./scripts/serve.sh          # 电脑侧起本地 HTTP 服务
+> # 设备侧（串口 root shell 或 Telnet）执行：
+> sh device_flash.sh http://<电脑IP>:8000
+> ```
+>
+> 固件二进制体积大（约 570MB）不入 git，用 `./scripts/mirror.sh --verify` 可随时重建并校验。
+> 详见 [`flash/README.md`](./flash/README.md)。
+
 ---
 
 ## 🚀 第二部分：Telnet 一键极速安装自研 GUI
@@ -223,6 +239,10 @@ cd /tmp && wget -O curl "http://master.dl.sourceforge.net/project/aqarahub/binut
 
 > [!NOTE]
 > 安装完成无需重启，屏幕将立即点亮并切换为全新的 60FPS 极速界面！
+
+> [!TIP]
+> **离线安装**：若已在 `flash/` 起好本地服务，Telnet 登录后改用
+> `sh install_local.sh http://<电脑IP>:8000` 即可，固件源不再走 GitHub / ghfast / jsDelivr。
 
 ---
 
