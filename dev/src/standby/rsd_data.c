@@ -170,6 +170,14 @@ void rsd_state_fill_demo(rsd_state *st)
     snprintf(st->vacuums[1].state, 24, "docked");
     st->vacuums[1].battery = 100;
 
+    st->camera_count = 2;
+    snprintf(st->cameras[0].entity_id, 64, "camera.chuangmi_ipc018_acd6_video_doorbell");
+    snprintf(st->cameras[0].label, 48, "智能猫眼");
+    snprintf(st->cameras[0].state, 24, "idle");
+    snprintf(st->cameras[1].entity_id, 64, "camera.k2_pro_printer_camera");
+    snprintf(st->cameras[1].label, 48, "K2 Pro 打印机");
+    snprintf(st->cameras[1].state, 24, "streaming");
+
     st->scene_count = 6;
     snprintf(st->scenes[0].entity_id, 64, "scene.movie_night");
     snprintf(st->scenes[0].domain, 16, "scene");
@@ -819,6 +827,27 @@ void rsd_state_poll_ha_cb(rsd_state *st, void (*on_states)(const char *json, voi
         if (st->vacuum_idx >= st->vacuum_count) st->vacuum_idx = 0;
     }
 
+    /* 8.5. camera.* 摄像头（最多 6 路，自动跳过 S1E 自身屏幕流防套娃） */
+    st->camera_count = 0;
+    {
+        const char *p = body;
+        while ((p = strstr(p, "\"entity_id\"")) != NULL && st->camera_count < RSD_MAX_CAMERAS) {
+            char eid[64];
+            if (extract_eid(p + 11, eid, sizeof(eid)) == 0 &&
+                strncmp(eid, "camera.", 7) == 0 &&
+                !str_contains_ci(eid, "screen_live") &&
+                !str_contains_ci(eid, "s1e_")) {
+                slice_entity(p, ent_buf, sizeof(ent_buf));
+                rsd_camera *cm = &st->cameras[st->camera_count++];
+                snprintf(cm->entity_id, sizeof(cm->entity_id), "%s", eid);
+                extract_label(ent_buf, eid + 7, cm->label, sizeof(cm->label), "摄像头");
+                s1e_json_get_string(ent_buf, "state", cm->state, sizeof(cm->state));
+            }
+            p += 11;
+        }
+        if (st->camera_idx >= st->camera_count) st->camera_idx = 0;
+    }
+
     /* 9. scene.* / script.* 场景（最多 12 个） */
     st->scene_count = 0;
     const char *sdoms[2] = { "scene", "script" };
@@ -900,4 +929,64 @@ int rsd_ha_call_service(const char *domain, const char *service, const char *ent
     if (!entity_id || !*entity_id) return -1;
     snprintf(body, sizeof(body), "{\"entity_id\":\"%s\"}", entity_id);
     return rsd_ha_call_service_json(domain, service, body);
+}
+
+/* 复用 rsd_photo.c 中已编译的 stb_image */
+extern unsigned char *stbi_load_from_memory(unsigned char const *buffer, int len,
+                                            int *x, int *y, int *comp, int req_comp);
+extern void stbi_image_free(void *retval_from_stbi_load);
+
+int rsd_fetch_camera_rgb(const char *entity_id, uint8_t *out_rgb, int out_w, int out_h)
+{
+    s1e_ha_conf conf;
+    char host[128], path[128];
+    int port = 8123;
+    s1e_http_resp r;
+
+    if (!entity_id || !*entity_id || !out_rgb || out_w <= 0 || out_h <= 0) return -1;
+    if (s1e_conf_load(&conf, NULL) != 0) return -1;
+    if (s1e_conf_split_url(conf.url, host, sizeof(host), &port, 8123) != 0) return -1;
+
+    snprintf(path, sizeof(path), "/api/camera_proxy/%s", entity_id);
+    if (s1e_http_get(host, port, path, conf.token, &r) != 0) return -1;
+    if (r.status != 200 || !r.body || r.len < 64) {
+        s1e_http_free(&r);
+        return -1;
+    }
+
+    int iw = 0, ih = 0, ch = 0;
+    unsigned char *raw = stbi_load_from_memory((const unsigned char *)r.body, (int)r.len,
+                                               &iw, &ih, &ch, 3);
+    s1e_http_free(&r);
+    if (!raw || iw <= 0 || ih <= 0) {
+        if (raw) stbi_image_free(raw);
+        return -1;
+    }
+
+    /* 居中裁剪缩放到 out_w x out_h */
+    float dst_ar = (float)out_w / (float)out_h;
+    float src_ar = (float)iw / (float)ih;
+    int sx0 = 0, sy0 = 0, sw = iw, sh = ih;
+    if (src_ar > dst_ar) {
+        sw = (int)((float)ih * dst_ar);
+        sx0 = (iw - sw) / 2;
+    } else {
+        sh = (int)((float)iw / dst_ar);
+        sy0 = (ih - sh) / 2;
+    }
+    for (int y = 0; y < out_h; y++) {
+        int sy = sy0 + y * sh / out_h;
+        if (sy >= ih) sy = ih - 1;
+        for (int x = 0; x < out_w; x++) {
+            int sx = sx0 + x * sw / out_w;
+            if (sx >= iw) sx = iw - 1;
+            const unsigned char *sp = raw + ((size_t)sy * (size_t)iw + (size_t)sx) * 3;
+            uint8_t *dp = out_rgb + ((size_t)y * (size_t)out_w + (size_t)x) * 3;
+            dp[0] = sp[0];
+            dp[1] = sp[1];
+            dp[2] = sp[2];
+        }
+    }
+    stbi_image_free(raw);
+    return 0;
 }

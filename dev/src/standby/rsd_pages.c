@@ -18,6 +18,7 @@ static int kind_from_str(const char *s)
     if (strcmp(s, "vacuum") == 0)     return PG_VACUUM;
     if (strcmp(s, "scenes") == 0)     return PG_SCENES;
     if (strcmp(s, "media") == 0)      return PG_MEDIA;
+    if (strcmp(s, "camera") == 0)     return PG_CAMERA;
     return -1;
 }
 
@@ -34,6 +35,7 @@ const char *rsd_page_kind_name(int kind)
     case PG_VACUUM:     return "扫地机";
     case PG_SCENES:     return "场景";
     case PG_MEDIA:      return "媒体";
+    case PG_CAMERA:     return "监控摄像头";
     default:            return "页面";
     }
 }
@@ -318,6 +320,19 @@ void rsd_pages_apply_to_state(const rsd_pages_cfg *cfg, rsd_state *st, const cha
                 }
             }
             if (st->vacuum_idx >= st->vacuum_count) st->vacuum_idx = 0;
+        } else if (r->kind == PG_CAMERA) {
+            st->camera_count = 0;
+            for (int j = 0; j < r->ent_count && st->camera_count < RSD_MAX_CAMERAS; j++) {
+                const rsd_ent_ref *er = &r->ents[j];
+                rsd_camera *cm = &st->cameras[st->camera_count++];
+                memset(cm, 0, sizeof(*cm));
+                snprintf(cm->entity_id, sizeof(cm->entity_id), "%s", er->entity_id);
+                snprintf(cm->label, sizeof(cm->label), "%s", er->name[0] ? er->name : "摄像头");
+                if (find_state_obj(states_json, er->entity_id, eb, sizeof(eb))) {
+                    s1e_json_get_string(eb, "state", cm->state, sizeof(cm->state));
+                }
+            }
+            if (st->camera_idx >= st->camera_count) st->camera_idx = 0;
         } else if (r->kind == PG_SCENES) {
             st->scene_count = 0;
             for (int j = 0; j < r->ent_count && st->scene_count < RSD_MAX_SCENES; j++) {
@@ -349,6 +364,7 @@ static int has_entities_for_kind(int kind, const rsd_state *st)
     case PG_VACUUM:     return st->vacuum_count > 0;
     case PG_SCENES:     return st->scene_count > 0;
     case PG_MEDIA:      return st->has_media;
+    case PG_CAMERA:     return st->camera_count > 0;
     default:            return 0;
     }
 }

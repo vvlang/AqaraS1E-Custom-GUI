@@ -74,6 +74,11 @@ enum {
 static rsd_notify    g_nf;
 static rsd_pin       g_pin;
 static rsd_pages_cfg g_pages_cfg;
+static uint8_t       g_cam_rgb[RSD_CAM_VIEW_W * RSD_CAM_VIEW_H * 3];
+static int           g_cam_has_frame = 0;
+static volatile int  g_on_camera_page = 0;
+static volatile int  g_cam_refresh_now = 0;
+static char          g_cam_last_eid[64] = "";
 
 static int total_main_pages(const rsd_pages_cfg *cfg, const rsd_state *st)
 {
@@ -286,11 +291,39 @@ static void *bg_poller_thread(void *arg)
             tmp.fan_idx         = g_shared_st.fan_idx;
             tmp.hum_idx         = g_shared_st.hum_idx;
             tmp.vacuum_idx      = g_shared_st.vacuum_idx;
+            tmp.camera_idx      = g_shared_st.camera_idx;
             tmp.scene_page      = g_shared_st.scene_page;
             tmp.scene_flash_idx = g_shared_st.scene_flash_idx;
             g_shared_st = tmp;
             g_data_ver++;
             pthread_mutex_unlock(&g_st_mtx);
+        }
+
+        /* 仅当处于摄像头页面时，后台按秒拉取 HA camera_proxy 实时画面 */
+        if (!use_demo && g_on_camera_page) {
+            static long last_cam_ms = 0;
+            if (g_cam_refresh_now || now - last_cam_ms >= 1200L) {
+                char ceid[64] = "";
+                g_cam_refresh_now = 0;
+                last_cam_ms = now;
+                pthread_mutex_lock(&g_st_mtx);
+                if (g_shared_st.camera_count > 0) {
+                    int ci = g_shared_st.camera_idx % g_shared_st.camera_count;
+                    snprintf(ceid, sizeof(ceid), "%s", g_shared_st.cameras[ci].entity_id);
+                }
+                pthread_mutex_unlock(&g_st_mtx);
+                if (ceid[0]) {
+                    static uint8_t cam_tmp[RSD_CAM_VIEW_W * RSD_CAM_VIEW_H * 3];
+                    if (rsd_fetch_camera_rgb(ceid, cam_tmp, RSD_CAM_VIEW_W, RSD_CAM_VIEW_H) == 0) {
+                        pthread_mutex_lock(&g_st_mtx);
+                        memcpy(g_cam_rgb, cam_tmp, sizeof(g_cam_rgb));
+                        g_cam_has_frame = 1;
+                        snprintf(g_cam_last_eid, sizeof(g_cam_last_eid), "%s", ceid);
+                        g_data_ver++;
+                        pthread_mutex_unlock(&g_st_mtx);
+                    }
+                }
+            }
         }
         usleep(100000);
     }
@@ -1026,6 +1059,7 @@ static void render_frame(rsd_canvas *cv, int page, const rsd_prefs *pr,
     case PG_HUMIDIFIER: rsd_render_humidifier(cv, t, st, p);         break;
     case PG_PURIFIER:   rsd_render_fan(cv, t, anim_t, st, p);        break;
     case PG_VACUUM:     rsd_render_vacuum(cv, t, anim_t, st, p);     break;
+    case PG_CAMERA:     rsd_render_camera(cv, t, st, g_cam_rgb, g_cam_has_frame, is_red, p); break;
     case PG_SCENES:     rsd_render_scenes(cv, t, st, p);             break;
     case PG_MEDIA:      render_media(cv, t, anim_t, st, p);          break;
     default:            render_widgets(cv, t, sub_sec, st, p);       break;
@@ -1230,6 +1264,16 @@ static int handle_tap(int page, int x, int y, rsd_state *st, rsd_prefs *pr,
     case PG_HUMIDIFIER: return rsd_tap_humidifier(x, y, st, pr->beep_on);
     case PG_PURIFIER:   return rsd_tap_fan(x, y, st, pr->beep_on);
     case PG_VACUUM:     return rsd_tap_vacuum(x, y, st, pr->beep_on);
+    case PG_CAMERA: {
+        int r = rsd_tap_camera(x, y, st, pr->beep_on);
+        if (r == 2) {
+            if (st->camera_count > 0 &&
+                strcmp(g_cam_last_eid, st->cameras[st->camera_idx % st->camera_count].entity_id) != 0)
+                g_cam_has_frame = 0;
+            g_cam_refresh_now = 1;
+        }
+        return r;
+    }
     case PG_SCENES:     return rsd_tap_scenes(x, y, st, pr->beep_on);
     case PG_MEDIA:
         if (y >= 344 && y <= 432 && st->media_entity[0]) {
@@ -1591,6 +1635,12 @@ int main(int argc, char **argv)
             int kinds[RSD_PAGE_MAX];
             int an = rsd_pages_build_active(&g_pages_cfg, &st, kinds, RSD_PAGE_MAX);
             if (view - 1 < an) cur_kind = kinds[view - 1];
+        }
+        if (cur_kind == PG_CAMERA && !g_on_camera_page) {
+            g_on_camera_page = 1;
+            g_cam_refresh_now = 1;
+        } else if (cur_kind != PG_CAMERA && g_on_camera_page) {
+            g_on_camera_page = 0;
         }
         int is_anim_view = (cur_kind == PG_DASHBOARD) ||
                            (view == PAGE_STANDBY && (pr.default_view == TPL_ANALOGUE || pr.default_view == TPL_CALENDAR)) ||

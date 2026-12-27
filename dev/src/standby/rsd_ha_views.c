@@ -968,7 +968,100 @@ int rsd_tap_vacuum(int x, int y, rsd_state *st, int beep_on)
     return 0;
 }
 
-/* ======================== 8. 场景 / 脚本页面 (3x2 Grid + Pagination) ======================== */
+/* ======================== 8. 监控摄像头页面 (Multi-Camera Live) ======================== */
+
+void rsd_render_camera(rsd_canvas *cv, const struct tm *t,
+                       const rsd_state *st, const uint8_t *cam_rgb,
+                       int cam_has_frame, int is_red, const rsd_palette *p)
+{
+    gfx_clear(cv, p->bg);
+    draw_header(cv, "监控摄像头", t, p);
+
+    if (st->camera_count <= 0) {
+        draw_card_box(cv, 24.0f, 96.0f, 432.0f, 290.0f, 28.0f, p->card, p->border, 255);
+        gfx_draw_text_center(cv, 240, 224, "未发现摄像头实体", 2, p->secondary, 220);
+        return;
+    }
+
+    int idx = st->camera_idx % st->camera_count;
+    const char *names[RSD_MAX_CAMERAS];
+    for (int i = 0; i < st->camera_count; i++) names[i] = st->cameras[i].label;
+
+    draw_device_bar(cv, names, st->camera_count, idx, p->ok, p);
+
+    /* 实时画面画框 (x=24, y=96, w=432, h=296) */
+    const int ox = 24, oy = 96;
+    draw_card_box(cv, (float)ox, (float)oy, (float)RSD_CAM_VIEW_W, (float)RSD_CAM_VIEW_H,
+                  22.0f, p->card, p->border, 255);
+
+    if (cam_has_frame && cam_rgb) {
+        for (int y = 0; y < RSD_CAM_VIEW_H; y++) {
+            const uint8_t *sr = cam_rgb + (size_t)y * RSD_CAM_VIEW_W * 3;
+            uint8_t *dr = cv->buf + ((size_t)(oy + y) * RSD_W + (size_t)ox) * 3;
+            if (is_red) {
+                for (int x = 0; x < RSD_CAM_VIEW_W; x++) {
+                    int lum = (sr[x * 3] * 77 + sr[x * 3 + 1] * 150 + sr[x * 3 + 2] * 29) >> 8;
+                    dr[x * 3 + 0] = (uint8_t)(lum * 220 / 255);
+                    dr[x * 3 + 1] = (uint8_t)(lum * 22 / 255);
+                    dr[x * 3 + 2] = (uint8_t)(lum * 22 / 255);
+                }
+            } else {
+                memcpy(dr, sr, RSD_CAM_VIEW_W * 3);
+            }
+        }
+        gfx_stroke_rrect(cv, (float)ox, (float)oy, (float)RSD_CAM_VIEW_W, (float)RSD_CAM_VIEW_H,
+                         18.0f, 2.0f, p->border, 235);
+        /* 左上角 LIVE 浮窗徽章 */
+        gfx_fill_rrect(cv, 36.0f, 108.0f, 88.0f, 28.0f, 14.0f, p->bg, 195);
+        gfx_fill_circle(cv, 52.0f, 122.0f, 5.0f, p->ok, 255);
+        gfx_draw_text(cv, 64, 114, "实时", 1, p->primary, 250);
+    } else {
+        gfx_draw_text_center(cv, 240, 224, "正在拉取实时画面…", 2, p->secondary, 230);
+    }
+
+    /* 底部三键：上一路 | 刷新画面 | 下一路 */
+    if (st->camera_count > 1) {
+        draw_card_box(cv, 24.0f, 404.0f, 132.0f, 56.0f, 22.0f, p->card, p->border, 255);
+        gfx_draw_text_center(cv, 90, 423, "上一路", 2, p->primary, 240);
+
+        draw_card_box(cv, 168.0f, 404.0f, 144.0f, 56.0f, 22.0f, p->ok, p->ok, 235);
+        gfx_draw_text_center(cv, 240, 423, "刷新画面", 2, p->bg, 255);
+
+        draw_card_box(cv, 324.0f, 404.0f, 132.0f, 56.0f, 22.0f, p->card, p->border, 255);
+        gfx_draw_text_center(cv, 390, 423, "下一路", 2, p->primary, 240);
+    } else {
+        draw_card_box(cv, 24.0f, 404.0f, 432.0f, 56.0f, 24.0f, p->ok, p->ok, 235);
+        gfx_draw_text_center(cv, 240, 423, "刷新实时画面", 2, p->bg, 255);
+    }
+}
+
+int rsd_tap_camera(int x, int y, rsd_state *st, int beep_on)
+{
+    if (st->camera_count <= 0) return 0;
+    if (tap_device_bar(x, y, st->camera_count, &st->camera_idx, beep_on))
+        return 2;
+    if (y >= 400 && y <= 466) {
+        if (st->camera_count > 1) {
+            if (x >= 24 && x <= 156) {
+                st->camera_idx = (st->camera_idx + st->camera_count - 1) % st->camera_count;
+                if (beep_on) rsd_beep();
+                return 2;
+            }
+            if (x >= 324 && x <= 456) {
+                st->camera_idx = (st->camera_idx + 1) % st->camera_count;
+                if (beep_on) rsd_beep();
+                return 2;
+            }
+        }
+        if (x >= 24 && x <= 456) {
+            if (beep_on) rsd_beep();
+            return 2;
+        }
+    }
+    return 0;
+}
+
+/* ======================== 9. 场景 / 脚本页面 (3x2 Grid + Pagination) ======================== */
 
 void rsd_render_scenes(rsd_canvas *cv, const struct tm *t,
                        const rsd_state *st, const rsd_palette *p)

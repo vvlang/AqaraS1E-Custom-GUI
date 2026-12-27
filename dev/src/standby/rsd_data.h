@@ -23,6 +23,7 @@
 #define RSD_MAX_FANS     8
 #define RSD_MAX_HUMS     6
 #define RSD_MAX_VACUUMS  4
+#define RSD_MAX_CAMERAS  6
 #define RSD_MAX_SCENES   12
 
 typedef struct {
@@ -74,6 +75,12 @@ typedef struct {
     char state[24];      /* cleaning / docked / returning / paused / idle / error */
     int  battery;        /* 0..100, -1=未知 */
 } rsd_vacuum;
+
+typedef struct {
+    char entity_id[64];
+    char label[48];
+    char state[24];
+} rsd_camera;
 
 typedef struct {
     /* 本机硬件 */
@@ -146,6 +153,11 @@ typedef struct {
     int        vacuum_idx;
     rsd_vacuum vacuums[RSD_MAX_VACUUMS];
 
+    /* HA 摄像头（支持多路切换） */
+    int        camera_count;
+    int        camera_idx;
+    rsd_camera cameras[RSD_MAX_CAMERAS];
+
     /* HA 场景 / 脚本（支持分页） */
     int         scene_count;
     int         scene_page;
@@ -161,6 +173,9 @@ void rsd_state_poll_ha_cb(rsd_state *st, void (*on_states)(const char *json, voi
 
 /* 公共 JSON \uXXXX -> UTF-8 解码 */
 void rsd_unescape_json_utf8(char *s);
+
+/* 拉取 HA /api/camera_proxy/<entity_id> 并居中裁剪解码为 out_w x out_h RGB888，成功返回 0 */
+int  rsd_fetch_camera_rgb(const char *entity_id, uint8_t *out_rgb, int out_w, int out_h);
 
 /* 硬件与 HA 交互控制 */
 int  rsd_set_relay(int id, int state);

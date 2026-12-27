@@ -33,6 +33,12 @@ void rsd_render_humidifier(rsd_canvas *cv, const struct tm *t,
                            const rsd_state *st, const rsd_palette *p);
 void rsd_render_vacuum(rsd_canvas *cv, const struct tm *t, float anim_t,
                        const rsd_state *st, const rsd_palette *p);
+#define RSD_CAM_VIEW_W 432
+#define RSD_CAM_VIEW_H 296
+
+void rsd_render_camera(rsd_canvas *cv, const struct tm *t,
+                       const rsd_state *st, const uint8_t *cam_rgb,
+                       int cam_has_frame, int is_red, const rsd_palette *p);
 void rsd_render_scenes(rsd_canvas *cv, const struct tm *t,
                        const rsd_state *st, const rsd_palette *p);
 
@@ -44,6 +50,8 @@ int rsd_tap_cover(int x, int y, rsd_state *st, int beep_on);
 int rsd_tap_fan(int x, int y, rsd_state *st, int beep_on);
 int rsd_tap_humidifier(int x, int y, rsd_state *st, int beep_on);
 int rsd_tap_vacuum(int x, int y, rsd_state *st, int beep_on);
+/* 返回: 0=无, 2=切摄像头/刷新（需立刻拉帧） */
+int rsd_tap_camera(int x, int y, rsd_state *st, int beep_on);
 int rsd_tap_scenes(int x, int y, rsd_state *st, int beep_on);
 
 #endif /* RSD_HA_VIEWS_H */

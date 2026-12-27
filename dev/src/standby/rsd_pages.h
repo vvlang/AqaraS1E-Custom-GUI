@@ -17,7 +17,7 @@
 #include "rsd_data.h"
 
 #define RSD_PAGES_CFG "/data/scripts/dev/rsd_pages.json"
-#define RSD_PAGE_MAX  10
+#define RSD_PAGE_MAX  11
 #define RSD_PAGE_MAX_ENTS 18
 
 enum {
@@ -30,7 +30,8 @@ enum {
     PG_PURIFIER   = 6,
     PG_VACUUM     = 7,
     PG_SCENES     = 8,
-    PG_MEDIA      = 9
+    PG_MEDIA      = 9,
+    PG_CAMERA     = 10
 };
 
 enum {

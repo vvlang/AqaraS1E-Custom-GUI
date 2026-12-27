@@ -283,7 +283,8 @@ THEME_AND_PRUNE_JS = """<!-- RSD-THEME-JS-BEGIN -->
     {id:'purifier',   icon:'🍃', title:'净化 / 新风', desc:'多设备切换 + 动态扇叶 + 风速滑条 + 开关/摇头', domains:['fan']},
     {id:'vacuum',     icon:'🤖', title:'扫地机页面', desc:'圆形雷达状态 + 电量显示 + 清扫/暂停/回充/定位', domains:['vacuum']},
     {id:'scenes',     icon:'✨', title:'场景 / 脚本', desc:'2×3 大圆角场景触发网格 + 分页切换', domains:['scene','script']},
-    {id:'media',      icon:'🎵', title:'媒体控制', desc:'当前播放曲目 + 律动条 + 上一曲/播放暂停/下一曲', domains:['media_player']}
+    {id:'media',      icon:'🎵', title:'媒体控制', desc:'当前播放曲目 + 律动条 + 上一曲/播放暂停/下一曲', domains:['media_player']},
+    {id:'camera',     icon:'📷', title:'监控摄像头', desc:'多路摄像头顶部切换 + 按秒实时画面 + 手动刷新（切走零流量）', domains:['camera']}
   ];
   var rsdPagesState=[];
   var rsdAllHaEnts=[];
