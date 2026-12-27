@@ -24,6 +24,8 @@
 #include "s1e_fb.h"
 #endif
 
+#include <ctype.h>
+#include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <math.h>
@@ -90,8 +92,54 @@ static const rsd_palette PAL_RED = {
 
 #ifdef __linux__
 static volatile sig_atomic_t g_stop = 0;
+static int g_gui_paused = 0;
 
 static void on_sig(int s) { (void)s; g_stop = 1; }
+
+/*
+ * 通过 SIGSTOP / SIGCONT 暂停与恢复作者主引擎 s1e_standalone_app：
+ *   - 暂停期间：主引擎不写 /dev/fb0、不翻双缓冲页，彻底杜绝花屏与闪切；
+ *     同时进程 PID 仍在，post_init.sh 看门狗不会误重启它。
+ *   - 唤醒或退出时：立即 SIGCONT 恢复，主引擎毫秒级接回屏幕。
+ */
+static void set_main_gui_paused(int pause)
+{
+    DIR *dir;
+    struct dirent *de;
+
+    if (pause == g_gui_paused)
+        return;
+
+    dir = opendir("/proc");
+    if (!dir) return;
+    while ((de = readdir(dir)) != NULL) {
+        if (!isdigit((unsigned char)de->d_name[0]))
+            continue;
+        char path[64], comm[64];
+        snprintf(path, sizeof(path), "/proc/%s/comm", de->d_name);
+        FILE *f = fopen(path, "r");
+        if (!f) continue;
+        size_t n = fread(comm, 1, sizeof(comm) - 1, f);
+        fclose(f);
+        comm[n] = '\0';
+        while (n > 0 && (comm[n - 1] == '\n' || comm[n - 1] == '\r'))
+            comm[--n] = '\0';
+        /* /proc/pid/comm 最多 15 字节，"s1e_standalone_app" 截断为 "s1e_standalone_" */
+        if (strncmp(comm, "s1e_standalone", 14) == 0) {
+            pid_t pid = (pid_t)atoi(de->d_name);
+            if (pid > 1)
+                kill(pid, pause ? SIGSTOP : SIGCONT);
+        }
+    }
+    closedir(dir);
+    g_gui_paused = pause;
+}
+
+static void resume_gui_atexit(void)
+{
+    if (g_gui_paused)
+        set_main_gui_paused(0);
+}
 
 static long now_ms(void)
 {
@@ -663,6 +711,7 @@ int main(int argc, char **argv)
 
     signal(SIGINT, on_sig);
     signal(SIGTERM, on_sig);
+    atexit(resume_gui_atexit);
 
     if (s1e_fb_open(&fb) != 0) {
         fprintf(stderr, "[rsd] 打不开 /dev/fb0\n");
@@ -678,6 +727,11 @@ int main(int argc, char **argv)
     int last_sec = -1;
     long last_data_ms = 0;
 
+    if (active) {
+        set_main_gui_paused(1);
+        usleep(40000);
+    }
+
     fprintf(stderr, "[rsd] 启动完成 idle=%ds view=%d theme=%d\n",
             idle_sec, view, theme);
 
@@ -689,6 +743,8 @@ int main(int argc, char **argv)
             if (idle_sec >= 0 && (now - in.last_activity_ms) >= (long)idle_sec * 1000L) {
                 active = 1;
                 last_sec = -1;
+                set_main_gui_paused(1);
+                usleep(40000);
                 fprintf(stderr, "[rsd] 空闲超时，进入 StandByRSD (view=%d)\n", view);
             } else {
                 usleep(80000);
@@ -698,6 +754,7 @@ int main(int argc, char **argv)
             if (act == 1) {
                 active = 0;
                 in.last_activity_ms = now;
+                set_main_gui_paused(0);
                 fprintf(stderr, "[rsd] 触摸唤醒，退出 StandByRSD\n");
                 usleep(80000);
                 continue;
@@ -733,6 +790,7 @@ int main(int argc, char **argv)
         usleep(50000);
     }
 
+    set_main_gui_paused(0);
     if (in.fd >= 0) close(in.fd);
     s1e_fb_close(&fb);
     return 0;
