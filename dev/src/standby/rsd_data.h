@@ -16,6 +16,8 @@
 #ifndef RSD_DATA_H
 #define RSD_DATA_H
 
+#include <stdint.h>
+
 #define RSD_MAX_LIGHTS   18
 #define RSD_MAX_TILES    4
 #define RSD_MAX_CLIMATES 6
