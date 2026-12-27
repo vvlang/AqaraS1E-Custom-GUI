@@ -248,7 +248,7 @@ int rsd_tap_cover(int x, int y, rsd_state *st, int beep_on)
 
 /* ======================== 3. 风扇 Fan ======================== */
 
-void rsd_render_fan(rsd_canvas *cv, const struct tm *t,
+void rsd_render_fan(rsd_canvas *cv, const struct tm *t, float anim_t,
                     const rsd_state *st, const rsd_palette *p)
 {
     char title[48];
@@ -266,10 +266,11 @@ void rsd_render_fan(rsd_canvas *cv, const struct tm *t,
     /* 主风扇卡片 (y=58..336) */
     card_box(cv, 24.0f, 58.0f, 432.0f, 276.0f, 40.0f, p);
 
-    /* 左侧 3 叶矢量风扇动画 */
+    /* 左侧 3 叶矢量风扇平滑旋转（30 FPS，转速随百分比变化） */
     {
         float cx = 132.0f, cy = 166.0f;
-        float base_a = on ? (float)t->tm_sec * 0.9f : 0.3f;
+        float speed = 1.5f + (float)pct * 0.045f;
+        float base_a = on ? (anim_t * speed) : 0.3f;
         gfx_fill_circle(cv, cx, cy, 74.0f, p->bg, 255);
         gfx_stroke_circle(cv, cx, cy, 74.0f, 2.0f, on ? p->cool : p->border, 220);
         for (int i = 0; i < 3; i++) {

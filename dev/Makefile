@@ -156,7 +156,7 @@ $(BUILDDIR)/standby_rsd: $(RSD_DIR)/standby_rsd.c $(RSD_DIR)/rsd_gfx.c \
 	    $(RSD_DIR)/standby_rsd.c $(RSD_DIR)/rsd_gfx.c $(RSD_DIR)/rsd_data.c \
 	    $(RSD_DIR)/rsd_ha_views.c $(RSD_DIR)/rsd_settings.c \
 	    $(CAM_DIR)/s1e_conf.c $(CAM_DIR)/s1e_http.c $(CAM_DIR)/s1e_fb.c \
-	    -lm -o $@ $(LDFLAGS)
+	    -lm -lpthread -o $@ $(LDFLAGS)
 	@$(CROSS_STRIP) $@ 2>/dev/null || true
 	@echo "==> $@"
 	@file $@ | sed 's/^/    /'

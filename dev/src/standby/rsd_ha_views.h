@@ -20,7 +20,7 @@ void rsd_render_climate(rsd_canvas *cv, const struct tm *t,
                         const rsd_state *st, const rsd_palette *p);
 void rsd_render_cover(rsd_canvas *cv, const struct tm *t,
                       const rsd_state *st, const rsd_palette *p);
-void rsd_render_fan(rsd_canvas *cv, const struct tm *t,
+void rsd_render_fan(rsd_canvas *cv, const struct tm *t, float anim_t,
                     const rsd_state *st, const rsd_palette *p);
 void rsd_render_humidifier(rsd_canvas *cv, const struct tm *t,
                            const rsd_state *st, const rsd_palette *p);

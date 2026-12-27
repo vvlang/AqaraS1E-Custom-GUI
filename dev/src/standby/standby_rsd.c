@@ -26,6 +26,7 @@
 #ifdef __linux__
 #include "s1e_fb.h"
 #include <linux/input.h>
+#include <pthread.h>
 #include <sys/ioctl.h>
 #endif
 
@@ -159,11 +160,104 @@ static const rsd_palette PAL_RED = {
 };
 
 static uint8_t g_canvas_buf[RSD_W * RSD_H * 3];
+#ifdef __linux__
+static uint8_t g_prev_buf[RSD_W * RSD_H * 3];
+static uint8_t g_next_buf[RSD_W * RSD_H * 3];
+#endif
 
 #ifdef __linux__
 static volatile sig_atomic_t g_stop = 0;
 static int g_grab_fd = -1;
 static int g_grabbed = 0;
+
+/* 后台异步采集线程共享状态（主循环 30 FPS 绝不阻塞在 HTTP/ubus 上） */
+static pthread_mutex_t g_st_mtx = PTHREAD_MUTEX_INITIALIZER;
+static rsd_state g_shared_st;
+static volatile int g_poll_now = 1;
+static volatile int g_data_ver = 0;
+
+static void *bg_poller_thread(void *arg)
+{
+    int use_demo = *(int *)arg;
+    long last_poll = 0;
+
+    while (!g_stop) {
+        struct timespec ts;
+        clock_gettime(CLOCK_MONOTONIC, &ts);
+        long now = ts.tv_sec * 1000L + ts.tv_nsec / 1000000L;
+
+        if (!use_demo && (g_poll_now || now - last_poll >= 15000L)) {
+            rsd_state tmp;
+            g_poll_now = 0;
+            last_poll = now;
+
+            pthread_mutex_lock(&g_st_mtx);
+            tmp = g_shared_st;
+            pthread_mutex_unlock(&g_st_mtx);
+
+            rsd_state_poll_local(&tmp);
+            rsd_state_poll_ha(&tmp);
+
+            pthread_mutex_lock(&g_st_mtx);
+            /* 保留用户在 UI 上刚切换的 cover_idx / fan_idx / scene_flash_idx */
+            tmp.cover_idx = g_shared_st.cover_idx;
+            tmp.fan_idx = g_shared_st.fan_idx;
+            tmp.scene_flash_idx = g_shared_st.scene_flash_idx;
+            g_shared_st = tmp;
+            g_data_ver++;
+            pthread_mutex_unlock(&g_st_mtx);
+        }
+        usleep(100000);
+    }
+    return NULL;
+}
+
+/* 30 FPS 滑动过渡合成：dir_x/dir_y 表示新页面滑入方向（-1/0/+1），prog 为 [0..1] */
+static void compose_slide(uint8_t *dst, const uint8_t *prev, const uint8_t *next,
+                          int dir_x, int dir_y, float prog)
+{
+    /* cubic ease-out: 1 - (1 - t)^3 */
+    float inv = 1.0f - prog;
+    float e = 1.0f - inv * inv * inv;
+    int ox = (int)(e * (float)RSD_W) * dir_x;
+    int oy = (int)(e * (float)RSD_H) * dir_y;
+
+    if (dir_x != 0) {
+        int shift = (dir_x < 0) ? -ox : ox; /* 0..RSD_W */
+        if (shift < 0) shift = 0;
+        if (shift > RSD_W) shift = RSD_W;
+        for (int y = 0; y < RSD_H; y++) {
+            uint8_t *dr = dst + (size_t)y * RSD_W * 3;
+            const uint8_t *pr = prev + (size_t)y * RSD_W * 3;
+            const uint8_t *nr = next + (size_t)y * RSD_W * 3;
+            if (dir_x < 0) {
+                /* 左滑（下一页）：旧页向左退，新页从右进 */
+                int remain = RSD_W - shift;
+                if (remain > 0) memcpy(dr, pr + (size_t)shift * 3, (size_t)remain * 3);
+                if (shift > 0)  memcpy(dr + (size_t)remain * 3, nr, (size_t)shift * 3);
+            } else {
+                /* 右滑（上一页）：旧页向右退，新页从左进 */
+                int remain = RSD_W - shift;
+                if (shift > 0)  memcpy(dr, nr + (size_t)remain * 3, (size_t)shift * 3);
+                if (remain > 0) memcpy(dr + (size_t)shift * 3, pr, (size_t)remain * 3);
+            }
+        }
+    } else if (dir_y != 0) {
+        int shift = (dir_y < 0) ? -oy : oy;
+        if (shift < 0) shift = 0;
+        if (shift > RSD_H) shift = RSD_H;
+        int remain = RSD_H - shift;
+        if (dir_y < 0) {
+            if (remain > 0) memcpy(dst, prev + (size_t)shift * RSD_W * 3, (size_t)remain * RSD_W * 3);
+            if (shift > 0)  memcpy(dst + (size_t)remain * RSD_W * 3, next, (size_t)shift * RSD_W * 3);
+        } else {
+            if (shift > 0)  memcpy(dst, next + (size_t)remain * RSD_W * 3, (size_t)shift * RSD_W * 3);
+            if (remain > 0) memcpy(dst + (size_t)shift * RSD_W * 3, prev, (size_t)remain * RSD_W * 3);
+        }
+    } else {
+        memcpy(dst, next, RSD_W * RSD_H * 3);
+    }
+}
 
 static void on_sig(int s) { (void)s; g_stop = 1; }
 
@@ -358,7 +452,7 @@ static void rect_perimeter_pt(float angle_rad, float half_x, float half_y,
     *oy = 240.0f + py;
 }
 
-static void render_analogue(rsd_canvas *cv, const struct tm *t,
+static void render_analogue(rsd_canvas *cv, const struct tm *t, float sub_sec,
                             const rsd_state *st, const rsd_palette *p)
 {
     gfx_clear(cv, p->bg);
@@ -399,8 +493,9 @@ static void render_analogue(rsd_canvas *cv, const struct tm *t,
         gfx_draw_text_center(cv, 240, 336, sub, 2, p->secondary, 220);
     }
 
-    float sec_a  = (float)t->tm_sec * (float)(2.0 * M_PI / 60.0);
-    float min_a  = ((float)t->tm_min + (float)t->tm_sec / 60.0f) * (float)(2.0 * M_PI / 60.0);
+    float sec_f  = (float)t->tm_sec + sub_sec;
+    float sec_a  = sec_f * (float)(2.0 * M_PI / 60.0);
+    float min_a  = ((float)t->tm_min + sec_f / 60.0f) * (float)(2.0 * M_PI / 60.0);
     float hour_a = ((float)(t->tm_hour % 12) + (float)t->tm_min / 60.0f) * (float)(2.0 * M_PI / 12.0);
 
     gfx_capsule(cv, 240.0f, 240.0f,
@@ -420,7 +515,7 @@ static void render_analogue(rsd_canvas *cv, const struct tm *t,
 
 /* ======================== View 2: Dual-Column Widgets ======================== */
 
-static void render_widgets(rsd_canvas *cv, const struct tm *t,
+static void render_widgets(rsd_canvas *cv, const struct tm *t, float sub_sec,
                            const rsd_state *st, const rsd_palette *p)
 {
     const float M = 20.0f, G = 16.0f, S = 212.0f;
@@ -441,8 +536,9 @@ static void render_widgets(rsd_canvas *cv, const struct tm *t,
                         cx + sinf(a) * 78.0f, cy - cosf(a) * 78.0f,
                         (i % 3 == 0) ? 2.4f : 1.4f, p->primary, 230);
         }
-        float sec_a  = (float)t->tm_sec * (float)(2.0 * M_PI / 60.0);
-        float min_a  = ((float)t->tm_min + (float)t->tm_sec / 60.0f) * (float)(2.0 * M_PI / 60.0);
+        float sec_f  = (float)t->tm_sec + sub_sec;
+        float sec_a  = sec_f * (float)(2.0 * M_PI / 60.0);
+        float min_a  = ((float)t->tm_min + sec_f / 60.0f) * (float)(2.0 * M_PI / 60.0);
         float hour_a = ((float)(t->tm_hour % 12) + (float)t->tm_min / 60.0f) * (float)(2.0 * M_PI / 12.0);
         gfx_capsule(cv, cx, cy, cx + sinf(hour_a) * 44.0f, cy - cosf(hour_a) * 44.0f, 4.2f, p->primary, 255);
         gfx_capsule(cv, cx, cy, cx + sinf(min_a)  * 64.0f, cy - cosf(min_a)  * 64.0f, 3.0f, p->primary, 255);
@@ -521,7 +617,7 @@ static void render_widgets(rsd_canvas *cv, const struct tm *t,
 
 /* ======================== View 3: Media Player (可触控) ======================== */
 
-static void render_media(rsd_canvas *cv, const struct tm *t,
+static void render_media(rsd_canvas *cv, const struct tm *t, float anim_t,
                          const rsd_state *st, const rsd_palette *p)
 {
     char tbuf[16];
@@ -547,7 +643,7 @@ static void render_media(rsd_canvas *cv, const struct tm *t,
         gfx_fill_circle(cv, cx, cy, 22.0f, playing ? p->accent : p->muted, 245);
         gfx_fill_circle(cv, cx, cy, 7.0f, p->bg, 255);
         if (playing) {
-            float a = (float)t->tm_sec * (float)(2.0 * M_PI / 15.0);
+            float a = anim_t * (float)(2.0 * M_PI / 12.0);
             gfx_fill_circle(cv, cx + cosf(a) * 48.0f, cy + sinf(a) * 48.0f, 4.0f, p->primary, 220);
         }
     }
@@ -813,20 +909,21 @@ static const char *view_short_name(int v)
 
 static void render_frame(rsd_canvas *cv, int view, const rsd_prefs *pr,
                          const rsd_set_ctx *sctx, int reboot_armed,
-                         time_t now_utc, const struct tm *t, const rsd_state *st)
+                         time_t now_utc, const struct tm *t,
+                         float sub_sec, float anim_t, const rsd_state *st)
 {
     const rsd_palette *p = pick_palette(pr->theme, t);
     switch (view % VIEW_COUNT) {
-    case VIEW_ANALOGUE: render_analogue(cv, t, st, p);                         break;
+    case VIEW_ANALOGUE: render_analogue(cv, t, sub_sec, st, p);                break;
     case VIEW_WORLD:    render_world(cv, now_utc, pr, p);                      break;
-    case VIEW_WIDGETS:  render_widgets(cv, t, st, p);                          break;
+    case VIEW_WIDGETS:  render_widgets(cv, t, sub_sec, st, p);                 break;
     case VIEW_TILES:    render_tiles(cv, t, st, p);                            break;
     case VIEW_CLIMATE:  rsd_render_climate(cv, t, st, p);    draw_view_dots(cv, VIEW_CLIMATE, p); break;
     case VIEW_COVER:    rsd_render_cover(cv, t, st, p);      draw_view_dots(cv, VIEW_COVER, p);   break;
-    case VIEW_FAN:      rsd_render_fan(cv, t, st, p);        draw_view_dots(cv, VIEW_FAN, p);     break;
+    case VIEW_FAN:      rsd_render_fan(cv, t, anim_t, st, p); draw_view_dots(cv, VIEW_FAN, p);    break;
     case VIEW_HUM:      rsd_render_humidifier(cv, t, st, p); draw_view_dots(cv, VIEW_HUM, p);     break;
     case VIEW_SCENES:   rsd_render_scenes(cv, t, st, p);     draw_view_dots(cv, VIEW_SCENES, p);  break;
-    case VIEW_MEDIA:    render_media(cv, t, st, p);                            break;
+    case VIEW_MEDIA:    render_media(cv, t, anim_t, st, p);                    break;
     case VIEW_CONTROLS: render_controls(cv, t, st, pr->theme, reboot_armed, p); break;
     case VIEW_SETTINGS:
         rsd_render_settings_suite(cv, t, st, sctx, pr->default_view, pr->theme, pr->beep_on, p);
@@ -1124,7 +1221,7 @@ int main(int argc, char **argv)
         time_t now = time(NULL);
         struct tm tm_now;
         localtime_r(&now, &tm_now);
-        render_frame(&cv, view, &pr, &sctx, 0, now, &tm_now, &st);
+        render_frame(&cv, view, &pr, &sctx, 0, now, &tm_now, 0.0f, 0.0f, &st);
         if (gfx_save_bmp(&cv, preview_path) != 0) {
             fprintf(stderr, "[rsd] 写入 %s 失败\n", preview_path);
             return 2;
@@ -1152,17 +1249,37 @@ int main(int argc, char **argv)
 
     int sleeping = 0;
     int last_sec = -1;
+    int seen_ver = -1;
+    int dirty = 1;
     int prev_view = view;
     int reboot_armed = 0;
-    long last_data_ms = 0;
+    long last_web_ms = 0;
+
+    /* 30 FPS 滑动过渡动画状态 */
+    int trans_active = 0;
+    int trans_dx = 0, trans_dy = 0;
+    long trans_start_ms = 0;
+    const long TRANS_DUR_MS = 200;
+
+    /* 启动轻量后台 HA/传感器采集线程（64KB 栈，不阻塞主渲染循环） */
+    g_shared_st = st;
+    pthread_t poller_tid;
+    pthread_attr_t pattr;
+    pthread_attr_init(&pattr);
+    pthread_attr_setstacksize(&pattr, 64 * 1024);
+    int has_poller = (pthread_create(&poller_tid, &pattr, bg_poller_thread, &use_demo) == 0);
+    pthread_attr_destroy(&pattr);
 
     set_touch_grab(in.fd, 1);
 
-    fprintf(stderr, "[rsd] 启动完成 view=%d theme=%d (EVIOCGRAB=%d)\n",
+    fprintf(stderr, "[rsd] 启动完成 (30FPS 动画版) view=%d theme=%d (EVIOCGRAB=%d)\n",
             view, pr.theme, g_grabbed);
 
+    rsd_canvas next_cv;
+    gfx_init(&next_cv, g_next_buf, RSD_W, RSD_H);
+
     while (!g_stop) {
-        long now = now_ms();
+        long t0 = now_ms();
         int act = input_poll(&in, 1);
 
         if (sleeping) {
@@ -1170,41 +1287,54 @@ int main(int argc, char **argv)
                 sleeping = 0;
                 rsd_set_backlight(st.backlight_pct > 5 ? st.backlight_pct : 30);
                 view = pr.default_view;
-                last_sec = -1;
+                dirty = 1;
                 fprintf(stderr, "[rsd] 触摸唤醒屏幕\n");
             } else {
                 usleep(80000);
                 continue;
             }
         } else {
+            /* 从后台线程拉取最新状态快照 */
+            if (g_data_ver != seen_ver) {
+                pthread_mutex_lock(&g_st_mtx);
+                st = g_shared_st;
+                seen_ver = g_data_ver;
+                pthread_mutex_unlock(&g_st_mtx);
+                dirty = 1;
+            }
+
+            int old_view = view;
+            int sdx = 0, sdy = 0;
+
             if (act == ACT_TOGGLE_CC) {
                 reboot_armed = 0;
                 if (view < VIEW_MAIN_CNT) {
                     prev_view = view;
                     view = VIEW_CONTROLS;
+                    sdy = 1; /* 从顶部下拉滑入 */
                 } else {
                     view = prev_view;
+                    sdy = -1;
                 }
-                last_sec = -1;
+                dirty = 1;
             } else if (act == ACT_NEXT_VIEW) {
                 reboot_armed = 0;
-                if (view >= VIEW_MAIN_CNT) view = prev_view;
-                else view = (view + 1) % VIEW_MAIN_CNT;
-                last_sec = -1;
+                if (view >= VIEW_MAIN_CNT) { view = prev_view; sdy = -1; }
+                else { view = (view + 1) % VIEW_MAIN_CNT; sdx = -1; }
+                dirty = 1;
             } else if (act == ACT_PREV_VIEW) {
                 reboot_armed = 0;
-                if (view >= VIEW_MAIN_CNT) view = prev_view;
-                else view = (view + VIEW_MAIN_CNT - 1) % VIEW_MAIN_CNT;
-                last_sec = -1;
+                if (view >= VIEW_MAIN_CNT) { view = prev_view; sdy = -1; }
+                else { view = (view + VIEW_MAIN_CNT - 1) % VIEW_MAIN_CNT; sdx = 1; }
+                dirty = 1;
             } else if (act == ACT_DBL_TAP) {
                 reboot_armed = 0;
                 pr.theme = (pr.theme == THEME_RED) ? THEME_CLASSIC : THEME_RED;
                 prefs_save(&pr);
-                last_sec = -1;
+                dirty = 1;
             } else if (act == ACT_TAP) {
                 int r = handle_tap(view, in.tap_x, in.tap_y, &st, &pr, &sctx, &reboot_armed);
                 if (r == 1) {
-                    /* SLEEP：关闭背光，轻触任意位置唤醒回 StandByRSD */
                     int fd = open("/sys/class/pwm/pwmchip0/pwm0/enable", O_WRONLY);
                     if (fd >= 0) { (void)write(fd, "0", 1); close(fd); }
                     sleeping = 1;
@@ -1212,46 +1342,101 @@ int main(int argc, char **argv)
                     usleep(250000);
                     continue;
                 } else if (r == 2) {
-                    last_sec = -1;
+                    /* 把本地即时修改同步回共享态，防止被后台线程覆盖 */
+                    pthread_mutex_lock(&g_st_mtx);
+                    g_shared_st = st;
+                    pthread_mutex_unlock(&g_st_mtx);
+                    dirty = 1;
                 } else if (r == 3) {
                     sctx.subpage = SET_SUB_GRID;
                     sctx.confirm_arm = 0;
                     view = VIEW_SETTINGS;
-                    last_sec = -1;
+                    sdx = -1;
+                    dirty = 1;
                 } else if (r == 4) {
                     view = VIEW_CONTROLS;
-                    last_sec = -1;
+                    sdx = 1;
+                    dirty = 1;
                 } else if (r == 5) {
-                    rsd_state_poll_local(&st);
-                    rsd_state_poll_ha(&st);
-                    last_sec = -1;
+                    g_poll_now = 1;
+                    dirty = 1;
                 }
             }
-        }
 
-        if (now - last_data_ms >= 15000L) {
-            last_data_ms = now;
-            if (!use_demo) {
-                rsd_state_poll_local(&st);
-                rsd_state_poll_ha(&st);
+            /* 视图切换时启动 200ms 30 FPS 平滑滑动过渡动画 */
+            if (view != old_view && (sdx != 0 || sdy != 0)) {
+                struct timespec rt;
+                struct tm tm_now;
+                clock_gettime(CLOCK_REALTIME, &rt);
+                localtime_r(&rt.tv_sec, &tm_now);
+                float sub = (float)rt.tv_nsec / 1e9f;
+                float anim_t = (float)t0 / 1000.0f;
+
+                memcpy(g_prev_buf, g_canvas_buf, sizeof(g_prev_buf));
+                render_frame(&next_cv, view, &pr, &sctx, reboot_armed,
+                             rt.tv_sec, &tm_now, sub, anim_t, &st);
+                trans_active = 1;
+                trans_dx = sdx;
+                trans_dy = sdy;
+                trans_start_ms = t0;
             }
         }
 
-        time_t tnow = time(NULL);
-        struct tm tm_now;
-        localtime_r(&tnow, &tm_now);
-        if (tm_now.tm_sec != last_sec) {
-            last_sec = tm_now.tm_sec;
-            if (st.scene_flash_idx >= 0) st.scene_flash_idx = -1;
-            ensure_backlight_on(st.backlight_pct);
-            render_frame(&cv, view, &pr, &sctx, reboot_armed, tnow, &tm_now, &st);
-            s1e_fb_blit_rgb(&fb, cv.buf, RSD_W, RSD_H);
-            sync_web_fb_stream(cv.buf);
+        if (trans_active) {
+            float prog = (float)(t0 - trans_start_ms) / (float)TRANS_DUR_MS;
+            if (prog >= 1.0f) {
+                prog = 1.0f;
+                trans_active = 0;
+                memcpy(g_canvas_buf, g_next_buf, sizeof(g_canvas_buf));
+            } else {
+                compose_slide(g_canvas_buf, g_prev_buf, g_next_buf,
+                              trans_dx, trans_dy, prog);
+            }
+            s1e_fb_blit_rgb(&fb, g_canvas_buf, RSD_W, RSD_H);
+            if (t0 - last_web_ms >= 80) {
+                last_web_ms = t0;
+                sync_web_fb_stream(g_canvas_buf);
+            }
+            long spent = now_ms() - t0;
+            if (spent < 33) usleep((useconds_t)((33 - spent) * 1000));
+            continue;
         }
 
-        usleep(40000);
+        /* 判断当前视图是否需要 30 FPS 连续动画（指针表盘、旋转风扇、播放中黑胶） */
+        int is_anim_view = (view == VIEW_ANALOGUE) ||
+                           (view == VIEW_WIDGETS)  ||
+                           (view == VIEW_FAN && st.fan_count > 0 && st.fans[st.fan_idx % st.fan_count].is_on) ||
+                           (view == VIEW_MEDIA && strcmp(st.media_state, "playing") == 0);
+
+        struct timespec rt;
+        struct tm tm_now;
+        clock_gettime(CLOCK_REALTIME, &rt);
+        localtime_r(&rt.tv_sec, &tm_now);
+        float sub = (float)rt.tv_nsec / 1e9f;
+        float anim_t = (float)t0 / 1000.0f;
+
+        if (is_anim_view || dirty || tm_now.tm_sec != last_sec) {
+            if (tm_now.tm_sec != last_sec) {
+                last_sec = tm_now.tm_sec;
+                if (st.scene_flash_idx >= 0) st.scene_flash_idx = -1;
+                ensure_backlight_on(st.backlight_pct);
+            }
+            dirty = 0;
+            render_frame(&cv, view, &pr, &sctx, reboot_armed,
+                         rt.tv_sec, &tm_now, sub, anim_t, &st);
+            s1e_fb_blit_rgb(&fb, cv.buf, RSD_W, RSD_H);
+            if (t0 - last_web_ms >= 100) {
+                last_web_ms = t0;
+                sync_web_fb_stream(cv.buf);
+            }
+        }
+
+        long spent = now_ms() - t0;
+        long target = is_anim_view ? 33 : 40;
+        if (spent < target) usleep((useconds_t)((target - spent) * 1000));
     }
 
+    if (has_poller) pthread_join(poller_tid, NULL);
     set_touch_grab(in.fd, 0);
     if (in.fd >= 0) close(in.fd);
     s1e_fb_close(&fb);
