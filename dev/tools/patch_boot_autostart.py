@@ -58,6 +58,7 @@ if [ -f /data/scripts/dev/cam_view ]; then
     fi
 fi
 if [ -f /data/scripts/dev/standby_rsd ]; then
+    cp -f /data/scripts/dev/standby_settings.html /tmp/www/standby_settings.html 2>/dev/null
     # 等 s1e_standalone_app 完成 MI_DISP/MI_PANEL 硬件初始化后用 SIGSTOP 冻结它：
     # 既保住 MI_DISP/MI_PANEL 显存通道不黑屏，又让旧引擎彻底停绘、0% CPU 不抢屏
     sleep 2

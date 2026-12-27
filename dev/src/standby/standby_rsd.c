@@ -41,6 +41,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
+#include <sys/stat.h>
 #include <unistd.h>
 
 #ifndef M_PI
@@ -124,6 +125,10 @@ static void prefs_load(rsd_prefs *pr)
     if (pr->world_city < 0 || pr->world_city >= WMAP_CITY_COUNT) pr->world_city = 0;
 }
 
+#ifdef __linux__
+static time_t g_cfg_mtime = 0;
+#endif
+
 static void prefs_save(const rsd_prefs *pr)
 {
     FILE *f = fopen(RSD_CFG_PATH, "w");
@@ -138,6 +143,12 @@ static void prefs_save(const rsd_prefs *pr)
             "}\n",
             pr->default_view, pr->idle_sec, pr->theme, pr->beep_on, pr->world_city);
     fclose(f);
+#ifdef __linux__
+    {
+        struct stat csb;
+        if (stat(RSD_CFG_PATH, &csb) == 0) g_cfg_mtime = csb.st_mtime;
+    }
+#endif
 }
 
 enum {
@@ -193,6 +204,8 @@ static int g_grabbed = 0;
 static pthread_mutex_t g_st_mtx = PTHREAD_MUTEX_INITIALIZER;
 static rsd_state g_shared_st;
 static rsd_layout g_shared_ly;
+static rsd_prefs g_shared_pr;
+static volatile int g_pr_updated = 0;
 static volatile int g_poll_now = 1;
 static volatile int g_data_ver = 0;
 
@@ -206,7 +219,7 @@ static void *bg_poller_thread(void *arg)
         clock_gettime(CLOCK_MONOTONIC, &ts);
         long now = ts.tv_sec * 1000L + ts.tv_nsec / 1000000L;
 
-        /* 每秒检查 layout_p0.json 与自定义待机照片是否有更新（热重载） */
+        /* 每秒检查 layout_p0.json、standby_config.json 与自定义待机照片是否有更新（热重载） */
         if (!use_demo) {
             rsd_layout ly_tmp;
             pthread_mutex_lock(&g_st_mtx);
@@ -219,7 +232,24 @@ static void *bg_poller_thread(void *arg)
                 g_poll_now = 1;
                 pthread_mutex_unlock(&g_st_mtx);
             }
-            rsd_photo_check_reload();
+            if (rsd_photo_check_reload()) {
+                pthread_mutex_lock(&g_st_mtx);
+                g_data_ver++;
+                pthread_mutex_unlock(&g_st_mtx);
+            }
+            struct stat csb;
+            if (stat(RSD_CFG_PATH, &csb) == 0 && csb.st_mtime != g_cfg_mtime) {
+                rsd_prefs pr_tmp;
+                prefs_load(&pr_tmp);
+                pthread_mutex_lock(&g_st_mtx);
+                g_cfg_mtime = csb.st_mtime;
+                g_shared_pr = pr_tmp;
+                g_pr_updated = 1;
+                g_data_ver++;
+                pthread_mutex_unlock(&g_st_mtx);
+                fprintf(stderr, "[rsd] 热重载配置 tpl=%d theme=%d idle=%d city=%d\n",
+                        pr_tmp.default_view, pr_tmp.theme, pr_tmp.idle_sec, pr_tmp.world_city);
+            }
         }
 
         if (!use_demo && (g_poll_now || now - last_poll >= 15000L)) {
@@ -1341,6 +1371,11 @@ int main(int argc, char **argv)
 
     g_shared_st = st;
     g_shared_ly = ly;
+    g_shared_pr = pr;
+    {
+        struct stat csb;
+        if (stat(RSD_CFG_PATH, &csb) == 0) g_cfg_mtime = csb.st_mtime;
+    }
     pthread_t poller_tid;
     pthread_attr_t pattr;
     pthread_attr_init(&pattr);
@@ -1376,6 +1411,11 @@ int main(int argc, char **argv)
                 pthread_mutex_lock(&g_st_mtx);
                 st = g_shared_st;
                 ly = g_shared_ly;
+                if (g_pr_updated) {
+                    pr = g_shared_pr;
+                    g_pr_updated = 0;
+                    view = PAGE_STANDBY;
+                }
                 seen_ver = g_data_ver;
                 pthread_mutex_unlock(&g_st_mtx);
                 dirty = 1;

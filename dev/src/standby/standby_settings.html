@@ -1,0 +1,337 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>StandByRSD 待机画面与模板设置 — Aqara S1E</title>
+<style>
+  :root {
+    --bg: #0b0d12;
+    --card: #151922;
+    --card-hover: #1c2230;
+    --border: #262e3d;
+    --text: #f3f5f8;
+    --muted: #8b95a7;
+    --accent: #ff9f0a;
+    --cyan: #38bdf8;
+    --ok: #30d158;
+    --err: #ff453a;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; padding: 20px;
+    background: var(--bg); color: var(--text);
+    font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Helvetica Neue", sans-serif;
+    line-height: 1.5;
+  }
+  .wrap { max-width: 860px; margin: 0 auto; }
+  .topbar {
+    display: flex; align-items: center; justify-content: space-between;
+    gap: 12px; margin-bottom: 20px; flex-wrap: wrap;
+  }
+  .topbar h1 { margin: 0; font-size: 20px; font-weight: 600; display: flex; align-items: center; gap: 8px; }
+  .back-btn {
+    text-decoration: none; color: var(--cyan);
+    background: rgba(56,189,248,0.12); border: 1px solid rgba(56,189,248,0.3);
+    padding: 7px 14px; border-radius: 10px; font-size: 13px; font-weight: 500;
+  }
+  .back-btn:hover { background: rgba(56,189,248,0.2); }
+  .section {
+    background: var(--card); border: 1px solid var(--border);
+    border-radius: 16px; padding: 18px; margin-bottom: 16px;
+  }
+  .section h2 { margin: 0 0 12px; font-size: 15px; font-weight: 600; color: var(--text); }
+  .hint { font-size: 12px; color: var(--muted); margin-top: 6px; }
+  .tpl-grid {
+    display: grid; grid-template-columns: repeat(auto-fill, minmax(145px, 1fr)); gap: 12px;
+  }
+  .tpl-card {
+    background: #0f1219; border: 2px solid var(--border); border-radius: 14px;
+    padding: 14px 12px; cursor: pointer; transition: all 0.15s; text-align: center;
+  }
+  .tpl-card:hover { border-color: #46536b; background: var(--card-hover); }
+  .tpl-card.active { border-color: var(--accent); background: rgba(255,159,10,0.1); }
+  .tpl-icon { font-size: 28px; margin-bottom: 6px; }
+  .tpl-name { font-size: 14px; font-weight: 600; }
+  .tpl-desc { font-size: 11px; color: var(--muted); margin-top: 3px; }
+  .row {
+    display: flex; align-items: center; justify-content: space-between;
+    gap: 12px; padding: 10px 0; border-bottom: 1px solid rgba(255,255,255,0.06);
+    flex-wrap: wrap;
+  }
+  .row:last-child { border-bottom: none; }
+  .row label { font-size: 14px; font-weight: 500; }
+  select, input[type="file"] {
+    background: #0f1219; color: var(--text); border: 1px solid var(--border);
+    border-radius: 8px; padding: 7px 10px; font-size: 13px;
+  }
+  .photo-box {
+    display: flex; align-items: center; gap: 18px; flex-wrap: wrap;
+  }
+  .photo-preview {
+    width: 150px; height: 150px; border-radius: 16px; border: 1px solid var(--border);
+    background: #0f1219; overflow: hidden; display: flex; align-items: center; justify-content: center;
+    color: var(--muted); font-size: 12px; position: relative;
+  }
+  .photo-preview canvas { width: 100%; height: 100%; object-fit: cover; display: block; }
+  .actions {
+    display: flex; gap: 10px; flex-wrap: wrap; margin-top: 14px;
+  }
+  button.primary {
+    background: var(--accent); color: #000; border: none; border-radius: 10px;
+    padding: 10px 20px; font-size: 14px; font-weight: 600; cursor: pointer;
+  }
+  button.primary:hover { filter: brightness(1.08); }
+  button.secondary {
+    background: rgba(56,189,248,0.14); color: var(--cyan);
+    border: 1px solid rgba(56,189,248,0.35); border-radius: 10px;
+    padding: 10px 16px; font-size: 13px; font-weight: 500; cursor: pointer;
+  }
+  button.danger {
+    background: rgba(255,69,58,0.14); color: var(--err);
+    border: 1px solid rgba(255,69,58,0.35); border-radius: 10px;
+    padding: 8px 14px; font-size: 12px; cursor: pointer;
+  }
+  .toast {
+    margin-top: 12px; padding: 10px 14px; border-radius: 10px; font-size: 13px; display: none;
+  }
+  .toast.ok { display: block; background: rgba(48,209,88,0.14); color: var(--ok); border: 1px solid rgba(48,209,88,0.3); }
+  .toast.err { display: block; background: rgba(255,69,58,0.14); color: var(--err); border: 1px solid rgba(255,69,58,0.3); }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="topbar">
+    <h1>🖼️ StandByRSD 待机画面与模板设置</h1>
+    <a class="back-btn" href="/">← 返回中控台</a>
+  </div>
+
+  <div class="section">
+    <h2>1. 选择待机画面模板（保存后 1 秒内屏幕自动切换）</h2>
+    <div class="tpl-grid" id="tplGrid">
+      <div class="tpl-card" data-tpl="0">
+        <div class="tpl-icon">🌍</div>
+        <div class="tpl-name">世界地图</div>
+        <div class="tpl-desc">点阵地图 + 实时晨昏线</div>
+      </div>
+      <div class="tpl-card" data-tpl="1">
+        <div class="tpl-icon">🏞️</div>
+        <div class="tpl-name">自定义照片</div>
+        <div class="tpl-desc">全屏壁纸 + 悬浮时间天气</div>
+      </div>
+      <div class="tpl-card" data-tpl="2">
+        <div class="tpl-icon">🕒</div>
+        <div class="tpl-name">数字时钟</div>
+        <div class="tpl-desc">StandBy 极简大字时钟</div>
+      </div>
+      <div class="tpl-card" data-tpl="3">
+        <div class="tpl-icon">⏱️</div>
+        <div class="tpl-name">方形表盘</div>
+        <div class="tpl-desc">经典 30FPS 指针表盘</div>
+      </div>
+      <div class="tpl-card" data-tpl="4">
+        <div class="tpl-icon">📅</div>
+        <div class="tpl-name">时钟日历</div>
+        <div class="tpl-desc">表盘+日期+温度+3路开关</div>
+      </div>
+    </div>
+    <div class="hint">提示：在设备屏幕顶部下拉 →「系统设置」→「待机风格」也可随时切换。</div>
+  </div>
+
+  <div class="section">
+    <h2>2. 上传自定义待机照片（配合「自定义照片」模板使用）</h2>
+    <div class="photo-box">
+      <div class="photo-preview" id="photoPreview">
+        <canvas id="cropCanvas" width="480" height="480" style="display:none"></canvas>
+        <span id="photoPlaceholder">未选择新照片</span>
+      </div>
+      <div style="flex:1;min-width:220px">
+        <input type="file" id="photoInput" accept="image/jpeg,image/png,image/webp">
+        <div class="hint">浏览器会自动居中裁剪并压缩为 480×480 JPEG（约 35KB），极速上传不占设备内存。</div>
+        <div class="actions">
+          <button class="secondary" id="btnUploadPhoto" type="button">📤 上传并设为自定义照片待机</button>
+          <button class="danger" id="btnClearPhoto" type="button">清除已上传照片</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="section">
+    <h2>3. 外观与待机行为</h2>
+    <div class="row">
+      <label for="selCity">世界地图城市</label>
+      <select id="selCity">
+        <option value="0">上海 (UTC+8)</option>
+        <option value="1">北京 (UTC+8)</option>
+        <option value="2">东京 (UTC+9)</option>
+        <option value="3">莫斯科 (UTC+3)</option>
+        <option value="4">伦敦 (UTC+0)</option>
+        <option value="5">纽约 (UTC-5)</option>
+        <option value="6">悉尼 (UTC+10)</option>
+      </select>
+    </div>
+    <div class="row">
+      <label for="selTheme">夜间护眼主题</label>
+      <select id="selTheme">
+        <option value="2">自动护眼（22:00 - 07:00 夜间红）</option>
+        <option value="0">始终经典黑</option>
+        <option value="1">始终夜间红</option>
+      </select>
+    </div>
+    <div class="row">
+      <label for="selIdle">无操作自动返回待机</label>
+      <select id="selIdle">
+        <option value="15">15 秒</option>
+        <option value="30">30 秒</option>
+        <option value="45">45 秒</option>
+        <option value="60">60 秒</option>
+        <option value="120">120 秒</option>
+      </select>
+    </div>
+    <div class="row">
+      <label for="selBeep">触控提示音</label>
+      <select id="selBeep">
+        <option value="1">开启</option>
+        <option value="0">静音</option>
+      </select>
+    </div>
+
+    <div class="actions">
+      <button class="primary" id="btnSave" type="button">💾 保存配置并立即生效</button>
+    </div>
+    <div class="toast" id="toast"></div>
+  </div>
+</div>
+
+<script>
+const state = { default_view: 0, idle_sec: 45, theme: 2, beep_on: 1, world_city: 0 };
+let pendingJpegBlob = null;
+
+function showToast(msg, isErr) {
+  const el = document.getElementById('toast');
+  el.textContent = msg;
+  el.className = 'toast ' + (isErr ? 'err' : 'ok');
+}
+
+async function execCmd(cmd) {
+  const res = await fetch('/cgi-bin/api.cgi?action=exec_cmd', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ cmd })
+  });
+  return res.text();
+}
+
+function renderUI() {
+  document.querySelectorAll('.tpl-card').forEach(el => {
+    el.classList.toggle('active', Number(el.dataset.tpl) === Number(state.default_view));
+  });
+  document.getElementById('selCity').value = String(state.world_city);
+  document.getElementById('selTheme').value = String(state.theme);
+  document.getElementById('selIdle').value = String(state.idle_sec);
+  document.getElementById('selBeep').value = String(state.beep_on);
+}
+
+document.getElementById('tplGrid').addEventListener('click', e => {
+  const card = e.target.closest('.tpl-card');
+  if (!card) return;
+  state.default_view = Number(card.dataset.tpl);
+  renderUI();
+});
+
+async function loadConfig() {
+  try {
+    const txt = await execCmd('cat /data/scripts/dev/standby_config.json 2>/dev/null');
+    const m = txt.match(/"output"\s*:\s*"([\s\S]*?)"\s*\}/);
+    let raw = txt;
+    if (m) raw = m[1].replace(/\\n/g, '\n').replace(/\\"/g, '"');
+    const jMatch = raw.match(/\{[\s\S]*\}/);
+    if (jMatch) {
+      const cfg = JSON.parse(jMatch[0]);
+      if (typeof cfg.default_view === 'number') state.default_view = cfg.default_view;
+      if (typeof cfg.idle_sec === 'number') state.idle_sec = cfg.idle_sec;
+      if (typeof cfg.theme === 'number') state.theme = cfg.theme;
+      if (typeof cfg.beep_on === 'number') state.beep_on = cfg.beep_on;
+      if (typeof cfg.world_city === 'number') state.world_city = cfg.world_city;
+    }
+  } catch (e) {
+    console.warn('loadConfig fallback', e);
+  }
+  renderUI();
+}
+
+async function saveConfig() {
+  state.world_city = Number(document.getElementById('selCity').value);
+  state.theme = Number(document.getElementById('selTheme').value);
+  state.idle_sec = Number(document.getElementById('selIdle').value);
+  state.beep_on = Number(document.getElementById('selBeep').value);
+
+  const jsonStr = JSON.stringify(state, null, 2);
+  const cmd = "cat << 'EOF' > /data/scripts/dev/standby_config.json\n" + jsonStr + "\nEOF\n";
+  try {
+    await execCmd(cmd);
+    showToast('✅ 已保存！S1E 屏幕将在 1 秒内自动切换至所选待机画面。', false);
+  } catch (e) {
+    showToast('❌ 保存失败：' + e.message, true);
+  }
+}
+
+document.getElementById('btnSave').addEventListener('click', saveConfig);
+
+document.getElementById('photoInput').addEventListener('change', e => {
+  const file = e.target.files[0];
+  if (!file) return;
+  const img = new Image();
+  img.onload = () => {
+    const cv = document.getElementById('cropCanvas');
+    const ctx = cv.getContext('2d');
+    const s = Math.min(img.width, img.height);
+    const sx = (img.width - s) / 2;
+    const sy = (img.height - s) / 2;
+    ctx.drawImage(img, sx, sy, s, s, 0, 0, 480, 480);
+    cv.style.display = 'block';
+    document.getElementById('photoPlaceholder').style.display = 'none';
+    cv.toBlob(blob => { pendingJpegBlob = blob; }, 'image/jpeg', 0.88);
+  };
+  img.src = URL.createObjectURL(file);
+});
+
+document.getElementById('btnUploadPhoto').addEventListener('click', async () => {
+  if (!pendingJpegBlob) {
+    showToast('请先选择一张图片文件（JPG / PNG / WebP）。', true);
+    return;
+  }
+  try {
+    showToast('正在上传 480×480 照片...', false);
+    const buf = await pendingJpegBlob.arrayBuffer();
+    const res = await fetch('/cgi-bin/api.cgi?action=upload_file&name=dev%2Fstandby_photo.jpg', {
+      method: 'POST',
+      body: buf
+    });
+    if (!res.ok) throw new Error('HTTP ' + res.status);
+    await execCmd('mv -f /data/scripts/dev%2Fstandby_photo.jpg /data/scripts/dev/standby_photo.jpg 2>/dev/null; rm -f /data/scripts/dev/standby_photo.png');
+    state.default_view = 1;
+    renderUI();
+    await saveConfig();
+    showToast('✅ 照片已上传并切换为「自定义照片」待机模板！', false);
+  } catch (e) {
+    showToast('❌ 上传失败：' + e.message, true);
+  }
+});
+
+document.getElementById('btnClearPhoto').addEventListener('click', async () => {
+  try {
+    await execCmd('rm -f /data/scripts/dev/standby_photo.jpg /data/scripts/dev/standby_photo.png /data/scripts/dev%2Fstandby_photo.*');
+    pendingJpegBlob = null;
+    document.getElementById('cropCanvas').style.display = 'none';
+    document.getElementById('photoPlaceholder').style.display = 'inline';
+    showToast('已清除自定义照片，屏幕将恢复默认渐变背景。', false);
+  } catch (e) {
+    showToast('❌ 清除失败：' + e.message, true);
+  }
+});
+
+loadConfig();
+</script>
+</body>
+</html>
