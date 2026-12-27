@@ -115,7 +115,7 @@ static void set_main_gui_paused(int pause)
     while ((de = readdir(dir)) != NULL) {
         if (!isdigit((unsigned char)de->d_name[0]))
             continue;
-        char path[64], comm[64];
+        char path[320], comm[64];
         snprintf(path, sizeof(path), "/proc/%s/comm", de->d_name);
         FILE *f = fopen(path, "r");
         if (!f) continue;
@@ -139,6 +139,26 @@ static void resume_gui_atexit(void)
 {
     if (g_gui_paused)
         set_main_gui_paused(0);
+}
+
+/*
+ * post_init.sh 的看门狗监控 /tmp/app_heartbeat（内容为 /proc/uptime 整数秒）：
+ * 超过 45 秒未更新会 kill -9 并重启 s1e_standalone_app，超过 120 秒会重启整机。
+ * 当我们 SIGSTOP 暂停主引擎独占屏幕期间，由 standby_rsd 定时喂狗，确保可长时间稳定常亮。
+ */
+static void feed_app_heartbeat(void)
+{
+    FILE *f = fopen("/proc/uptime", "r");
+    long up = 0;
+    if (!f) return;
+    if (fscanf(f, "%ld", &up) == 1 && up > 0) {
+        FILE *hf = fopen("/tmp/app_heartbeat", "w");
+        if (hf) {
+            fprintf(hf, "%ld\n", up);
+            fclose(hf);
+        }
+    }
+    fclose(f);
 }
 
 static long now_ms(void)
@@ -783,6 +803,7 @@ int main(int argc, char **argv)
         localtime_r(&tnow, &tm_now);
         if (tm_now.tm_sec != last_sec) {
             last_sec = tm_now.tm_sec;
+            feed_app_heartbeat();
             render_frame(&cv, view, theme, &tm_now, &st);
             s1e_fb_blit_rgb(&fb, cv.buf, RSD_W, RSD_H);
         }
