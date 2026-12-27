@@ -114,29 +114,43 @@ void s1e_fb_blit_rgb(s1e_fb *fb, const uint8_t *src, int src_w, int src_h)
     /* 每次绘制前刷新 vscreeninfo，同步引擎可能已翻转的双缓冲 yoffset */
     if (ioctl(fb->fd, FBIOGET_VSCREENINFO, &g_vsi) < 0)
         return;
-    fb->yoffset = g_vsi.yoffset;
-    if ((size_t)(fb->yres + fb->yoffset) * fb->line_length > fb->map_len)
+
+    /* 若支持双缓冲（yres_virtual >= 2*yres），先写后台页再 FBIOPAN_DISPLAY 翻页防撕裂 */
+    uint32_t yoff = g_vsi.yoffset;
+    if (g_vsi.yres_virtual >= fb->yres * 2) {
+        uint32_t back = (g_vsi.yoffset == 0) ? fb->yres : 0;
+        if ((size_t)(fb->yres + back) * fb->line_length <= fb->map_len)
+            yoff = back;
+    }
+    if ((size_t)(fb->yres + yoff) * fb->line_length > fb->map_len)
         return;
 
     for (y = 0; y < (int)fb->yres; y++) {
-        /* 目标行 = 屏幕行 + yoffset（写入当前可见的那个缓冲区） */
         unsigned char *row =
-            fb->base + (size_t)(y + fb->yoffset) * fb->line_length;
+            fb->base + (size_t)(y + yoff) * fb->line_length;
         int sy = (int)((int64_t)y * src_h / fb->yres);
         const uint8_t *srow = src + (size_t)sy * src_w * 3;
 
         for (x = 0; x < (int)fb->xres; x++) {
             int sx = (int)((int64_t)x * src_w / fb->xres);
             const uint8_t *sp = srow + (size_t)sx * 3;
-            uint32_t px = ((uint32_t)sp[0] << 16) | ((uint32_t)sp[1] << 8) | sp[2];
+            /* SStar FB0 是 ARGB8888（A@24），必须置 Alpha=0xFF 否则透明/花屏 */
+            uint32_t px = 0xFF000000u |
+                          ((uint32_t)sp[0] << 16) |
+                          ((uint32_t)sp[1] << 8) |
+                          sp[2];
             put_px(row, (uint32_t)x, px, &g_vsi);
         }
     }
+
+    g_vsi.yoffset = yoff;
+    fb->yoffset = yoff;
+    (void)ioctl(fb->fd, FBIOPAN_DISPLAY, &g_vsi);
 }
 
 void s1e_fb_fill_rgb(s1e_fb *fb, uint8_t r, uint8_t g, uint8_t b)
 {
-    uint32_t px = ((uint32_t)r << 16) | ((uint32_t)g << 8) | b;
+    uint32_t px = 0xFF000000u | ((uint32_t)r << 16) | ((uint32_t)g << 8) | b;
     int x, y;
 
     if (!fb->base)
@@ -153,4 +167,5 @@ void s1e_fb_fill_rgb(s1e_fb *fb, uint8_t r, uint8_t g, uint8_t b)
         for (x = 0; x < (int)fb->xres; x++)
             put_px(row, (uint32_t)x, px, &g_vsi);
     }
+    (void)ioctl(fb->fd, FBIOPAN_DISPLAY, &g_vsi);
 }
