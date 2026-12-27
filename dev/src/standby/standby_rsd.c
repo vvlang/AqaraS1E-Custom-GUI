@@ -126,6 +126,21 @@ static long now_ms(void)
     return ts.tv_sec * 1000L + ts.tv_nsec / 1000000L;
 }
 
+/* 防止 s1e_standalone_app 在 standby_sec 超时后把背光 PWM 关掉导致黑屏 */
+static void ensure_backlight_on(int pct)
+{
+    FILE *f = fopen("/sys/class/pwm/pwmchip0/pwm0/enable", "r");
+    int en = 1;
+    if (f) {
+        if (fscanf(f, "%d", &en) != 1) en = 1;
+        fclose(f);
+    }
+    if (en == 0 || access("/tmp/screen_is_off", F_OK) == 0) {
+        rsd_set_backlight(pct > 5 ? pct : 30);
+        unlink("/tmp/screen_is_off");
+    }
+}
+
 /* 当网页控制台开启实时投屏（/tmp/fb_stream_req 存在）时，同步输出 BGRA32 到 /tmp/fb_stream.bin */
 static void sync_web_fb_stream(const uint8_t *rgb)
 {
@@ -933,6 +948,7 @@ int main(int argc, char **argv)
         localtime_r(&tnow, &tm_now);
         if (tm_now.tm_sec != last_sec) {
             last_sec = tm_now.tm_sec;
+            ensure_backlight_on(st.backlight_pct);
             render_frame(&cv, view, theme, &tm_now, &st);
             s1e_fb_blit_rgb(&fb, cv.buf, RSD_W, RSD_H);
             sync_web_fb_stream(cv.buf);
