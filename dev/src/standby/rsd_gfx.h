@@ -21,6 +21,19 @@ typedef struct {
 } rsd_rgb;
 
 typedef struct {
+    rsd_rgb bg;
+    rsd_rgb card;
+    rsd_rgb border;
+    rsd_rgb primary;
+    rsd_rgb secondary;
+    rsd_rgb accent;      /* 苹果橙 / 夜间亮红 */
+    rsd_rgb alert;       /* 警示红 */
+    rsd_rgb ok;          /* 开启绿 / 夜间红 */
+    rsd_rgb cool;        /* 制冷/湿度青蓝 / 夜间红 */
+    rsd_rgb muted;
+} rsd_palette;
+
+typedef struct {
     uint8_t *buf;   /* RSD_W * RSD_H * 3 (RGB888) */
     int w;
     int h;

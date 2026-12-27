@@ -1,28 +1,65 @@
 /*
- * rsd_data — StandByRSD 数据采集与设备/HA 控制层
+ * rsd_data — StandByRSD 全量 Home Assistant 与本机硬件数据层
  *
- * 采集：
- *   1. 本机 sysfs：实时功率(mW)、CPU 温度、背光亮度(%)
- *   2. 本机 ubus：3 路物理继电器开关状态
- *   3. Home Assistant（复用 ha_config.json）：weather.*、media_player.*、前 4 个 light/switch 实体
- * 控制：
- *   - rsd_toggle_relay(id, new_state)
- *   - rsd_set_backlight(pct)
- *   - rsd_beep()
- *   - rsd_ha_call_service(domain, service, entity_id)
+ * 自动发现并支持以下 HA 域：
+ *   - weather.*        天气
+ *   - media_player.*   媒体播放器
+ *   - light.* / switch.* 灯光与开关磁贴
+ *   - climate.*        空调（模式 + 目标温度 + 室温）
+ *   - cover.*          窗帘（开合度 + 开/停/关，支持多窗帘切换）
+ *   - fan.*            风扇（开关 + 风速百分比 + 摇头，支持多风扇切换）
+ *   - humidifier.*     除湿/加湿器（开关 + 目标湿度 + 当前湿度）
+ *   - scene.* / script.* 场景与一键脚本（2x2 快捷触发）
  */
 
 #ifndef RSD_DATA_H
 #define RSD_DATA_H
 
-#define RSD_MAX_TILES 4
+#define RSD_MAX_TILES   4
+#define RSD_MAX_SCENES  4
+#define RSD_MAX_COVERS  4
+#define RSD_MAX_FANS    8
 
 typedef struct {
     char entity_id[64];
-    char domain[16];     /* "light" or "switch" */
-    char label[24];      /* 适合 5x7 显示的简短名称 */
+    char domain[16];     /* "light" / "switch" / "scene" / "script" */
+    char label[24];
     int  is_on;
 } rsd_ha_tile;
+
+typedef struct {
+    int  valid;
+    char entity_id[64];
+    char label[24];
+    char hvac_mode[16];  /* cool / heat / dry / auto / off */
+    int  target_temp;
+    int  current_temp;
+} rsd_climate;
+
+typedef struct {
+    char entity_id[64];
+    char label[24];
+    char state[16];      /* open / closed / opening / closing */
+    int  position;       /* 0..100 */
+} rsd_cover;
+
+typedef struct {
+    char entity_id[64];
+    char label[24];
+    int  is_on;
+    int  percentage;     /* 0..100 */
+    int  oscillating;    /* 0 / 1 */
+} rsd_fan;
+
+typedef struct {
+    int  valid;
+    char entity_id[64];
+    char label[24];
+    int  is_on;
+    int  target_hum;     /* 30..80 */
+    int  current_hum;    /* 0..100, -1=未知 */
+    char mode[20];
+} rsd_humidifier;
 
 typedef struct {
     /* 本机硬件 */
@@ -33,25 +70,46 @@ typedef struct {
     int   mem_avail_mb;
     char  ip_addr[24];
     char  wifi_ssid[24];
-    int   relays[3];          /* 0=关, 1=开, -1=未知 */
+    int   relays[3];
 
     /* HA 天气 */
     int   has_weather;
-    char  weather_state[32];  /* sunny / cloudy / partlycloudy / rainy ... */
+    char  weather_state[32];
     int   weather_temp;
     int   weather_humidity;
 
     /* HA 媒体播放器 */
     int   has_media;
     char  media_entity[64];
-    char  media_state[24];    /* playing / paused / idle / off */
+    char  media_state[24];
     char  media_title[64];
     char  media_artist[64];
     char  media_source[48];
 
-    /* HA 快捷灯光/开关磁贴（最多 4 个） */
+    /* HA 灯光/开关磁贴 */
     int         tile_count;
     rsd_ha_tile tiles[RSD_MAX_TILES];
+
+    /* HA 空调 */
+    rsd_climate climate;
+
+    /* HA 窗帘（支持多台切换） */
+    int       cover_count;
+    int       cover_idx;
+    rsd_cover covers[RSD_MAX_COVERS];
+
+    /* HA 风扇（支持多台切换） */
+    int     fan_count;
+    int     fan_idx;
+    rsd_fan fans[RSD_MAX_FANS];
+
+    /* HA 除湿/加湿器 */
+    rsd_humidifier hum;
+
+    /* HA 场景 / 脚本 */
+    int         scene_count;
+    int         scene_flash_idx;
+    rsd_ha_tile scenes[RSD_MAX_SCENES];
 } rsd_state;
 
 void rsd_state_init(rsd_state *st);
@@ -64,5 +122,6 @@ int  rsd_set_relay(int id, int state);
 int  rsd_set_backlight(int pct);
 void rsd_beep(void);
 int  rsd_ha_call_service(const char *domain, const char *service, const char *entity_id);
+int  rsd_ha_call_service_json(const char *domain, const char *service, const char *json_body);
 
 #endif /* RSD_DATA_H */

@@ -19,6 +19,7 @@
 
 #include "rsd_data.h"
 #include "rsd_gfx.h"
+#include "rsd_ha_views.h"
 #include "rsd_worldmap.h"
 
 #ifdef __linux__
@@ -45,14 +46,19 @@
 enum {
     VIEW_DIGITAL  = 0,
     VIEW_ANALOGUE = 1,
-    VIEW_WIDGETS  = 2,
-    VIEW_MEDIA    = 3,
+    VIEW_WORLD    = 2,
+    VIEW_WIDGETS  = 3,
     VIEW_TILES    = 4,
-    VIEW_WORLD    = 5,
-    VIEW_CONTROLS = 6,
-    VIEW_SETTINGS = 7,
-    VIEW_MAIN_CNT = 6,   /* 上下循环的主表盘数量（0..5），6=控制中心，7=设置页 */
-    VIEW_COUNT    = 8
+    VIEW_CLIMATE  = 5,
+    VIEW_COVER    = 6,
+    VIEW_FAN      = 7,
+    VIEW_HUM      = 8,
+    VIEW_SCENES   = 9,
+    VIEW_MEDIA    = 10,
+    VIEW_CONTROLS = 11,
+    VIEW_SETTINGS = 12,
+    VIEW_MAIN_CNT = 11,  /* 上下循环的主视图数量（0..10），11=控制中心，12=设置页 */
+    VIEW_COUNT    = 13
 };
 
 #define RSD_CFG_PATH "/data/scripts/dev/standby_config.json"
@@ -125,18 +131,6 @@ enum {
     THEME_AUTO    = 2
 };
 
-typedef struct {
-    rsd_rgb bg;
-    rsd_rgb card;
-    rsd_rgb border;
-    rsd_rgb primary;
-    rsd_rgb secondary;
-    rsd_rgb accent;
-    rsd_rgb alert;
-    rsd_rgb ok;
-    rsd_rgb muted;
-} rsd_palette;
-
 static const rsd_palette PAL_CLASSIC = {
     .bg        = {   0,   0,   0 },
     .card      = {  20,  22,  27 },
@@ -146,6 +140,7 @@ static const rsd_palette PAL_CLASSIC = {
     .accent    = { 255, 159,  10 },
     .alert     = { 255,  69,  58 },
     .ok        = {  48, 209,  88 },
+    .cool      = {  90, 200, 250 },
     .muted     = {  58,  62,  72 },
 };
 
@@ -158,6 +153,7 @@ static const rsd_palette PAL_RED = {
     .accent    = { 255,  59,  48 },
     .alert     = { 255,  72,  60 },
     .ok        = { 225,  55,  45 },
+    .cool      = { 230,  58,  48 },
     .muted     = {  76,  16,  16 },
 };
 
@@ -250,14 +246,15 @@ static const rsd_palette *pick_palette(int theme_mode, const struct tm *tm_now)
 static void draw_view_dots(rsd_canvas *cv, int active_view, const rsd_palette *p)
 {
     if (active_view >= VIEW_MAIN_CNT) return;
-    float cx = 468.0f;
-    float y0 = 208.0f;
+    float cx = 470.0f;
+    float step = 12.0f;
+    float y0 = 240.0f - ((float)(VIEW_MAIN_CNT - 1) * step) * 0.5f;
     for (int i = 0; i < VIEW_MAIN_CNT; i++) {
-        float cy = y0 + (float)i * 16.0f;
+        float cy = y0 + (float)i * step;
         if (i == active_view)
-            gfx_fill_circle(cv, cx, cy, 3.6f, p->accent, 235);
+            gfx_fill_circle(cv, cx, cy, 3.3f, p->accent, 235);
         else
-            gfx_fill_circle(cv, cx, cy, 2.2f, p->muted, 160);
+            gfx_fill_circle(cv, cx, cy, 1.9f, p->muted, 150);
     }
 }
 
@@ -791,10 +788,15 @@ static const char *view_short_name(int v)
     switch (v) {
     case VIEW_DIGITAL:  return "DIGITAL";
     case VIEW_ANALOGUE: return "ANALOGUE";
-    case VIEW_WIDGETS:  return "WIDGETS";
-    case VIEW_MEDIA:    return "MEDIA";
-    case VIEW_TILES:    return "TILES";
     case VIEW_WORLD:    return "WORLD";
+    case VIEW_WIDGETS:  return "WIDGETS";
+    case VIEW_TILES:    return "TILES";
+    case VIEW_CLIMATE:  return "CLIMATE";
+    case VIEW_COVER:    return "COVER";
+    case VIEW_FAN:      return "FAN";
+    case VIEW_HUM:      return "HUMIDITY";
+    case VIEW_SCENES:   return "SCENES";
+    case VIEW_MEDIA:    return "MEDIA";
     default:            return "WORLD";
     }
 }
@@ -854,10 +856,15 @@ static void render_frame(rsd_canvas *cv, int view, const rsd_prefs *pr,
     const rsd_palette *p = pick_palette(pr->theme, t);
     switch (view % VIEW_COUNT) {
     case VIEW_ANALOGUE: render_analogue(cv, t, st, p);                         break;
-    case VIEW_WIDGETS:  render_widgets(cv, t, st, p);                          break;
-    case VIEW_MEDIA:    render_media(cv, t, st, p);                            break;
-    case VIEW_TILES:    render_tiles(cv, t, st, p);                            break;
     case VIEW_WORLD:    render_world(cv, now_utc, pr, p);                      break;
+    case VIEW_WIDGETS:  render_widgets(cv, t, st, p);                          break;
+    case VIEW_TILES:    render_tiles(cv, t, st, p);                            break;
+    case VIEW_CLIMATE:  rsd_render_climate(cv, t, st, p);    draw_view_dots(cv, VIEW_CLIMATE, p); break;
+    case VIEW_COVER:    rsd_render_cover(cv, t, st, p);      draw_view_dots(cv, VIEW_COVER, p);   break;
+    case VIEW_FAN:      rsd_render_fan(cv, t, st, p);        draw_view_dots(cv, VIEW_FAN, p);     break;
+    case VIEW_HUM:      rsd_render_humidifier(cv, t, st, p); draw_view_dots(cv, VIEW_HUM, p);     break;
+    case VIEW_SCENES:   rsd_render_scenes(cv, t, st, p);     draw_view_dots(cv, VIEW_SCENES, p);  break;
+    case VIEW_MEDIA:    render_media(cv, t, st, p);                            break;
     case VIEW_CONTROLS: render_controls(cv, t, st, pr->theme, reboot_armed, p); break;
     case VIEW_SETTINGS: render_settings(cv, t, pr, p);                         break;
     default:            render_digital(cv, t, st, p);                          break;
@@ -1012,6 +1019,16 @@ static int handle_tap(int view, int x, int y, rsd_state *st, rsd_prefs *pr, int 
                 }
             }
         }
+    } else if (view == VIEW_CLIMATE) {
+        return rsd_tap_climate(x, y, st, pr->beep_on);
+    } else if (view == VIEW_COVER) {
+        return rsd_tap_cover(x, y, st, pr->beep_on);
+    } else if (view == VIEW_FAN) {
+        return rsd_tap_fan(x, y, st, pr->beep_on);
+    } else if (view == VIEW_HUM) {
+        return rsd_tap_humidifier(x, y, st, pr->beep_on);
+    } else if (view == VIEW_SCENES) {
+        return rsd_tap_scenes(x, y, st, pr->beep_on);
     } else if (view == VIEW_WORLD) {
         /* 轻触世界时钟视图：切换城市（SHANGHAI -> TOKYO -> MOSCOW -> LONDON -> NEW YORK -> SYDNEY） */
         pr->world_city = (pr->world_city + 1) % WMAP_CITY_COUNT;
@@ -1286,6 +1303,7 @@ int main(int argc, char **argv)
         localtime_r(&tnow, &tm_now);
         if (tm_now.tm_sec != last_sec) {
             last_sec = tm_now.tm_sec;
+            if (st.scene_flash_idx >= 0) st.scene_flash_idx = -1;
             ensure_backlight_on(st.backlight_pct);
             render_frame(&cv, view, &pr, reboot_armed, tnow, &tm_now, &st);
             s1e_fb_blit_rgb(&fb, cv.buf, RSD_W, RSD_H);

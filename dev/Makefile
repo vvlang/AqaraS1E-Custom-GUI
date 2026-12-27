@@ -148,11 +148,12 @@ $(BUILDDIR)/mcp_cgi: $(MCP_DIR)/mcp_cgi.c $(CAM_DIR)/s1e_conf.c
 	@ls -l $@ | awk '{print "    大小: " $$5 " 字节"}'
 
 $(BUILDDIR)/standby_rsd: $(RSD_DIR)/standby_rsd.c $(RSD_DIR)/rsd_gfx.c \
-                         $(RSD_DIR)/rsd_data.c $(CAM_DIR)/s1e_conf.c \
-                         $(CAM_DIR)/s1e_http.c $(CAM_DIR)/s1e_fb.c
+                         $(RSD_DIR)/rsd_data.c $(RSD_DIR)/rsd_ha_views.c \
+                         $(CAM_DIR)/s1e_conf.c $(CAM_DIR)/s1e_http.c $(CAM_DIR)/s1e_fb.c
 	@mkdir -p $(BUILDDIR)
 	$(CROSS_CC) $(CFLAGS) -I$(CAM_DIR) -I$(RSD_DIR) \
 	    $(RSD_DIR)/standby_rsd.c $(RSD_DIR)/rsd_gfx.c $(RSD_DIR)/rsd_data.c \
+	    $(RSD_DIR)/rsd_ha_views.c \
 	    $(CAM_DIR)/s1e_conf.c $(CAM_DIR)/s1e_http.c $(CAM_DIR)/s1e_fb.c \
 	    -lm -o $@ $(LDFLAGS)
 	@$(CROSS_STRIP) $@ 2>/dev/null || true
