@@ -171,7 +171,7 @@ THEME_AND_PRUNE_JS = """<!-- RSD-THEME-JS-BEGIN -->
     }).catch(function(){rsdRender();});
   }
   function rsdWriteJson(fname, obj){
-    var body=JSON.stringify(obj,null,2)+"\n";
+    var body=JSON.stringify(obj,null,2)+"\\n";
     return fetch('/cgi-bin/api.cgi?action=upload_file&name=dev%2F'+encodeURIComponent(fname),{
       method:'POST',
       body:body
