@@ -170,14 +170,22 @@ THEME_AND_PRUNE_JS = """<!-- RSD-THEME-JS-BEGIN -->
       rsdRender();
     }).catch(function(){rsdRender();});
   }
+  function rsdWriteJson(fname, obj){
+    var body=JSON.stringify(obj,null,2)+"\n";
+    return fetch('/cgi-bin/api.cgi?action=upload_file&name=dev%2F'+encodeURIComponent(fname),{
+      method:'POST',
+      body:body
+    }).then(function(r){
+      if(!r.ok) throw new Error('HTTP '+r.status);
+      return rsdExec('mv -f /data/scripts/dev%2F'+fname+' /data/scripts/dev/'+fname);
+    });
+  }
   function rsdSave(){
     rsdState.world_city=Number(document.getElementById('rsdSelCity').value);
     rsdState.theme=Number(document.getElementById('rsdSelTheme').value);
     rsdState.idle_sec=Number(document.getElementById('rsdSelIdle').value);
     rsdState.beep_on=Number(document.getElementById('rsdSelBeep').value);
-    var js=JSON.stringify(rsdState,null,2);
-    var cmd="cat << 'EOF' > /data/scripts/dev/standby_config.json\\n"+js+"\\nEOF\\n";
-    rsdExec(cmd).then(function(){
+    rsdWriteJson('standby_config.json', rsdState).then(function(){
       rsdToast('✅ 待机配置已保存，屏幕 1 秒内热切换！',false);
     }).catch(function(e){rsdToast('❌ 保存失败：'+e.message,true);});
   }
@@ -340,9 +348,7 @@ THEME_AND_PRUNE_JS = """<!-- RSD-THEME-JS-BEGIN -->
     });
 
     document.getElementById('rsdBtnSavePages').addEventListener('click', function(){
-      var payload=JSON.stringify({pages:rsdPagesState}, null, 2);
-      var cmd="cat << 'EOF' > /data/scripts/dev/rsd_pages.json\\n"+payload+"\\nEOF\\n";
-      rsdExec(cmd).then(function(){
+      rsdWriteJson('rsd_pages.json', {pages:rsdPagesState}).then(function(){
         rsdToast('✅ 页面模板配置已保存，S1E 屏幕 1 秒内热更新！', false);
       }).catch(function(e){rsdToast('❌ 保存失败：'+e.message, true);});
     });

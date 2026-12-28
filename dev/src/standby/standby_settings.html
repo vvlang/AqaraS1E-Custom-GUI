@@ -284,10 +284,14 @@ async function saveConfig() {
   state.idle_sec = Number(document.getElementById('selIdle').value);
   state.beep_on = Number(document.getElementById('selBeep').value);
 
-  const jsonStr = JSON.stringify(state, null, 2);
-  const cmd = "cat << 'EOF' > /data/scripts/dev/standby_config.json\n" + jsonStr + "\nEOF\n";
+  const jsonStr = JSON.stringify(state, null, 2) + '\n';
   try {
-    await execCmd(cmd);
+    const res = await fetch('/cgi-bin/api.cgi?action=upload_file&name=dev%2Fstandby_config.json', {
+      method: 'POST',
+      body: jsonStr
+    });
+    if (!res.ok) throw new Error('HTTP ' + res.status);
+    await execCmd('mv -f /data/scripts/dev%2Fstandby_config.json /data/scripts/dev/standby_config.json');
     showToast('✅ 已保存！S1E 屏幕将在 1 秒内自动切换至所选待机画面。', false);
   } catch (e) {
     showToast('❌ 保存失败：' + e.message, true);
