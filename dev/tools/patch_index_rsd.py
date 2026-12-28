@@ -84,11 +84,11 @@ STANDBY_TAB_HTML = """<!-- RSD-STANDBY-TAB-BEGIN -->
         </select>
       </div>
       <div class="form-group">
-        <label class="form-label">屏幕夜间护眼主题</label>
+        <label class="form-label">夜间亮度模式</label>
         <select id="rsdSelTheme" class="form-select">
-          <option value="2">自动护眼（22:00 - 07:00 夜间红）</option>
-          <option value="0">始终经典黑</option>
-          <option value="1">始终夜间红</option>
+          <option value="2">22:00 - 07:00 自动降亮（10% 柔和背光）</option>
+          <option value="0">始终正常亮度</option>
+          <option value="1">始终低亮护眼（10% 背光）</option>
         </select>
       </div>
       <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;">
@@ -526,11 +526,8 @@ def patch_html(path):
         if marker in html:
             html = html.replace(marker, marker + "\n      " + nav_btn, 1)
 
-    # 3. 顶部夜间红切换按钮
-    toggle_marker = '在线运行中</span>'
-    toggle_btn = '\n      <button class="rsd-theme-toggle" id="rsdThemeToggle" type="button" onclick="window.__toggleRsdTheme()">🌙 夜间红</button>'
-    if 'id="rsdThemeToggle"' not in html and toggle_marker in html:
-        html = html.replace(toggle_marker, toggle_marker + toggle_btn, 1)
+    # 3. 清除旧版夜间红切换按钮（保持纯粹 StandByRSD 经典黑）
+    html = re.sub(r'\n?\s*<button[^>]*id="rsdThemeToggle"[^>]*>.*?</button>', '', html)
 
     # 4. 内嵌 tab-standby（放在 <div id="tab-ha_config" 之前）
     if "<!-- RSD-STANDBY-TAB-BEGIN -->" in html:

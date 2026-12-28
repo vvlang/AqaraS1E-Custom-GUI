@@ -417,17 +417,31 @@ static long now_ms(void)
     return ts.tv_sec * 1000L + ts.tv_nsec / 1000000L;
 }
 
-/* 防止 s1e_standalone_app 在 standby_sec 超时后把背光 PWM 关掉导致黑屏 */
-static void ensure_backlight_on(int pct)
+/* 防止 s1e_standalone_app 在 standby_sec 超时后把背光 PWM 关掉导致黑屏，并支持夜间自动降亮 */
+static int is_night_dim(int theme_mode, const struct tm *tm_now)
 {
+    if (theme_mode == THEME_RED) return 1;
+    if (theme_mode == THEME_AUTO && tm_now && (tm_now->tm_hour >= 22 || tm_now->tm_hour < 7))
+        return 1;
+    return 0;
+}
+
+static void ensure_backlight_on(int day_pct, int night_dim)
+{
+    static int last_dim = -1;
+    static int saved_day_pct = 50;
+    if (!night_dim && day_pct > 15) saved_day_pct = day_pct;
+    int target = night_dim ? 10 : saved_day_pct;
+
     FILE *f = fopen("/sys/class/pwm/pwmchip0/pwm0/enable", "r");
     int en = 1;
     if (f) {
         if (fscanf(f, "%d", &en) != 1) en = 1;
         fclose(f);
     }
-    if (en == 0 || access("/tmp/screen_is_off", F_OK) == 0) {
-        rsd_set_backlight(pct > 5 ? pct : 30);
+    if (en == 0 || access("/tmp/screen_is_off", F_OK) == 0 || last_dim != night_dim) {
+        last_dim = night_dim;
+        rsd_set_backlight(target);
         unlink("/tmp/screen_is_off");
     }
 }
@@ -476,10 +490,9 @@ static const char *weather_zh(const char *cond)
 
 static const rsd_palette *pick_palette(int theme_mode, const struct tm *tm_now)
 {
-    if (theme_mode == THEME_RED)
-        return &PAL_RED;
-    if (theme_mode == THEME_AUTO && (tm_now->tm_hour >= 22 || tm_now->tm_hour < 7))
-        return &PAL_RED;
+    /* 夜间模式通过降低背光亮度实现，全天候保持经典深黑原色（无诡异红屏） */
+    (void)theme_mode;
+    (void)tm_now;
     return &PAL_CLASSIC;
 }
 
@@ -972,14 +985,14 @@ static void render_controls(rsd_canvas *cv, const struct tm *t,
         gfx_fill_circle(cv, sx + fill, sy, 16.0f, p->primary, 255);
     }
 
-    /* 2. 中间双卡：主题切换 (左) + 系统/网络信息 (右) (y=184..332) */
+    /* 2. 中间双卡：夜间降亮模式 (左) + 系统/网络信息 (右) (y=184..332) */
     draw_card(cv, 20.0f, 184.0f, 212.0f, 148.0f, p);
-    gfx_draw_text(cv, 42, 204, "主题风格", 2, p->secondary, 230);
+    gfx_draw_text(cv, 42, 204, "夜间模式", 2, p->secondary, 230);
     {
-        const char *tn = (theme_mode == THEME_RED) ? "夜间红" :
-                         (theme_mode == THEME_CLASSIC ? "经典黑" : "自动切换");
+        const char *tn = (theme_mode == THEME_RED) ? "低亮护眼" :
+                         (theme_mode == THEME_CLASSIC ? "正常亮度" : "22-07自动");
         gfx_draw_text(cv, 42, 244, tn, 3, p->accent, 255);
-        gfx_draw_text(cv, 42, 294, "点击切换主题", 2, p->muted, 220);
+        gfx_draw_text(cv, 42, 294, "点击切换降亮", 2, p->muted, 220);
     }
 
     draw_card(cv, 248.0f, 184.0f, 212.0f, 148.0f, p);
@@ -1675,7 +1688,7 @@ int main(int argc, char **argv)
             if (tm_now.tm_sec != last_sec) {
                 last_sec = tm_now.tm_sec;
                 if (st.scene_flash_idx >= 0) st.scene_flash_idx = -1;
-                ensure_backlight_on(st.backlight_pct);
+                ensure_backlight_on(st.backlight_pct, is_night_dim(pr.theme, &tm_now));
             }
             dirty = 0;
             render_frame(&cv, view, &pr, &sctx, &g_pages_cfg, reboot_armed,

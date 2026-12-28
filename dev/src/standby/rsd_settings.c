@@ -81,10 +81,10 @@ static void render_grid(rsd_canvas *cv, const struct tm *t,
         draw_grid_tile(cv, 4, "待机风格", vn, "屏", p->accent, p);
     }
 
-    /* 5: 夜间红模式 */
-    draw_grid_tile(cv, 5, "夜间护眼",
-                   theme == 2 ? "22-07自动" : (theme == 1 ? "始终开启" : "经典黑"),
-                   "夜", p->alert, p);
+    /* 5: 夜间降亮模式 */
+    draw_grid_tile(cv, 5, "夜间模式",
+                   theme == 2 ? "22-07自动" : (theme == 1 ? "低亮护眼" : "正常亮度"),
+                   "夜", p->cool, p);
 
     /* 6: 触控提示音 */
     draw_grid_tile(cv, 6, "触控音效",
