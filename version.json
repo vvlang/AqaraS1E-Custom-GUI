@@ -2,7 +2,7 @@
   "version": "v3.2.0",
   "version_code": 20261227,
   "release_date": "2026-12-27",
-  "tarball_size_bytes": 3297705,
+  "tarball_size_bytes": 3297805,
   "title": "v3.2.0 StandByRSD 全套固定美学模板页（灯控/窗帘/空调/地暖/除湿/净化/扫地机/场景）整合版",
   "changelog": "1. 全套 10 个 StandByRSD 固定美学域模板页：综合首页、灯控（自适应 2/4/6 卡片+分页+全开全关）、窗帘、空调、地暖、除湿加湿、净化新风、扫地机、场景、媒体\n2. 多设备优雅呈现：单页多台设备自动顶部胶囊栏一键切换，无对应实体时自动隐藏空页面\n3. 8080 后台全面 StandByRSD 化（支持经典黑/夜间红切换），原自由像素编辑器升级为「模板页面与设备管理器」，支持开关/排序/按页分配实体 1 秒热生效\n4. 5 套待机画面模板（世界地图/自定义照片/数字时钟/方形表盘/时钟日历）内嵌为原生 Tab\n5. StandByRSD 原生接管 RESTful 屏幕通知/门铃抓拍弹窗、高温告警与 4 位 PIN 安全密码锁\n6. 内置零常驻 MCP Streamable HTTP 服务端与摄像头模块",
   "tarball_url": "https://raw.githubusercontent.com/vvlang/AqaraS1E-Custom-GUI/main/release/s1e_custom_gui_latest.tar.gz",

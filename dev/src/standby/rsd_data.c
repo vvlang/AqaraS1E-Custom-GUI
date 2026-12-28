@@ -383,36 +383,48 @@ void rsd_state_poll_local(rsd_state *st)
         }
     }
 
+    /* IP 与 MAC：直接读 ifconfig wlan0（避免 S1E 自定义 wpa_cli ctrl 路径导致报错显示离线） */
     {
-        char *w_argv[] = { "/usr/sbin/wpa_cli", "-i", "wlan0", "status", NULL };
-        char *w_argv2[] = { "/bin/wpa_cli", "-i", "wlan0", "status", NULL };
-        if (run_argv_quiet(w_argv, buf, sizeof(buf)) != 0)
-            run_argv_quiet(w_argv2, buf, sizeof(buf));
+        char *if_argv[] = { "/sbin/ifconfig", "wlan0", NULL };
+        char *if_argv2[] = { "/bin/ifconfig", "wlan0", NULL };
+        buf[0] = '\0';
+        if (run_argv_quiet(if_argv, buf, sizeof(buf)) != 0 || !buf[0])
+            run_argv_quiet(if_argv2, buf, sizeof(buf));
         if (buf[0]) {
-            const char *p = strstr(buf, "ip_address=");
+            const char *p = strstr(buf, "inet addr:");
             if (p) {
-                p += 11;
-                size_t n = strcspn(p, "\r\n");
+                p += 10;
+                size_t n = strcspn(p, " \t\r\n");
                 if (n >= sizeof(st->ip_addr)) n = sizeof(st->ip_addr) - 1;
                 memcpy(st->ip_addr, p, n);
                 st->ip_addr[n] = '\0';
             }
-            p = strstr(buf, "\nssid=");
+            p = strstr(buf, "HWaddr ");
             if (p) {
-                p += 6;
-                size_t n = strcspn(p, "\r\n");
-                if (n >= sizeof(st->wifi_ssid)) n = sizeof(st->wifi_ssid) - 1;
-                memcpy(st->wifi_ssid, p, n);
-                st->wifi_ssid[n] = '\0';
-            }
-            p = strstr(buf, "\naddress=");
-            if (p) {
-                p += 9;
-                size_t n = strcspn(p, "\r\n");
+                p += 7;
+                size_t n = strcspn(p, " \t\r\n");
                 if (n >= sizeof(st->mac_addr)) n = sizeof(st->mac_addr) - 1;
                 memcpy(st->mac_addr, p, n);
                 st->mac_addr[n] = '\0';
             }
+        }
+        /* Wi-Fi SSID：从 /tmp/wpa_supplicant.conf 读取 */
+        FILE *wf = fopen("/tmp/wpa_supplicant.conf", "r");
+        if (!wf) wf = fopen("/data/etc/wpa_supplicant.conf", "r");
+        if (wf) {
+            char line[128];
+            while (fgets(line, sizeof(line), wf)) {
+                const char *sp = strstr(line, "ssid=\"");
+                if (sp) {
+                    sp += 6;
+                    size_t n = strcspn(sp, "\"\r\n");
+                    if (n >= sizeof(st->wifi_ssid)) n = sizeof(st->wifi_ssid) - 1;
+                    memcpy(st->wifi_ssid, sp, n);
+                    st->wifi_ssid[n] = '\0';
+                    break;
+                }
+            }
+            fclose(wf);
         }
     }
 
