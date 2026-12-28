@@ -84,7 +84,7 @@ def run_cgi(body=None, method="POST", extra_env=None):
 def compile_bin():
     print("══ 编译 mcp_cgi 本机测试版 ══")
     cmd = [
-        "cc", "-Wall", "-Wextra", "-Wno-unused-parameter", "-std=c99",
+        "cc", "-Wall", "-Wextra", "-Wno-unused-parameter", "-std=c99", "-D_GNU_SOURCE",
         f"-I{CAM_DIR}",
         os.path.join(MCP_DIR, "mcp_cgi.c"),
         os.path.join(CAM_DIR, "s1e_conf.c"),
