@@ -53,9 +53,15 @@ jobs:
             file "$f" | grep -q "ARM, EABI5" || { echo "   ✗ 架构不符"; fail=1; }
             # 解释器必须与作者二进制一致
             file "$f" | grep -q "/lib/ld-linux-armhf.so.3" || { echo "   ✗ 解释器不符"; fail=1; }
-            # 体积上限：设备内存紧张，不该有大文件
+            # 分级体积上限：StandByRSD 主 GUI 含中文字库与解码上限 320KB，其余小工具严格 64KB
             sz=$(stat -c%s "$f")
-            [ "$sz" -lt 65536 ] || { echo "   ✗ 体积 $sz 超过 64KB"; fail=1; }
+            base=$(basename "$f")
+            if [ "$base" = "standby_rsd" ]; then
+              limit=327680
+            else
+              limit=65536
+            fi
+            [ "$sz" -lt "$limit" ] || { echo "   ✗ 体积 $sz 超过上限 $limit 字节"; fail=1; }
           done
           exit $fail
 
@@ -64,6 +70,9 @@ jobs:
         run: |
           sh scripts/run_tests.sh
           python3 scripts/test_png_recv.py
+          python3 scripts/test_http.py
+          python3 scripts/test_cgi.py
+          python3 scripts/test_mcp.py
 
       - name: 上传产物
         uses: actions/upload-artifact@v4
