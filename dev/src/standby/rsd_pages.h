@@ -17,21 +17,22 @@
 #include "rsd_data.h"
 
 #define RSD_PAGES_CFG "/data/scripts/dev/rsd_pages.json"
-#define RSD_PAGE_MAX  11
+#define RSD_PAGE_MAX  12
 #define RSD_PAGE_MAX_ENTS 18
 
 enum {
     PG_DASHBOARD  = 0,
-    PG_LIGHTS     = 1,
-    PG_COVERS     = 2,
-    PG_CLIMATE    = 3,
-    PG_FLOOR_HEAT = 4,
-    PG_HUMIDIFIER = 5,
-    PG_PURIFIER   = 6,
-    PG_VACUUM     = 7,
-    PG_SCENES     = 8,
-    PG_MEDIA      = 9,
-    PG_CAMERA     = 10
+    PG_ENERGY     = 1,
+    PG_LIGHTS     = 2,
+    PG_COVERS     = 3,
+    PG_CLIMATE    = 4,
+    PG_FLOOR_HEAT = 5,
+    PG_HUMIDIFIER = 6,
+    PG_PURIFIER   = 7,
+    PG_VACUUM     = 8,
+    PG_SCENES     = 9,
+    PG_MEDIA      = 10,
+    PG_CAMERA     = 11
 };
 
 enum {

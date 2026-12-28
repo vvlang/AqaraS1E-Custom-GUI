@@ -50,7 +50,7 @@ fi
 python3 "$ROOT/dev/tools/patch_index_rsd.py" "$STAGE/index.html"
 
 # 更新包内与仓库根的 version.json
-VERSION="v3.1.0"
+VERSION="v3.2.0"
 VER_CODE=20261227
 REL_DATE="2026-12-27"
 

@@ -178,6 +178,14 @@ void rsd_state_fill_demo(rsd_state *st)
     snprintf(st->cameras[1].label, 48, "K2 Pro 打印机");
     snprintf(st->cameras[1].state, 24, "streaming");
 
+    st->energy.valid = 1;
+    st->energy.power_w = 457.0f;
+    st->energy.voltage_v = 223.0f;
+    st->energy.current_a = 2.77f;
+    st->energy.today_kwh = 9.30f;
+    st->energy.yesterday_kwh = 20.67f;
+    st->energy.power_factor = 0.74f;
+
     st->scene_count = 6;
     snprintf(st->scenes[0].entity_id, 64, "scene.movie_night");
     snprintf(st->scenes[0].domain, 16, "scene");
@@ -846,6 +854,51 @@ void rsd_state_poll_ha_cb(rsd_state *st, void (*on_states)(const char *json, voi
             p += 11;
         }
         if (st->camera_idx >= st->camera_count) st->camera_idx = 0;
+    }
+
+    /* 8.6. 全屋用电传感器自动发现（优先 Tasmota / 总表，支持 power / voltage / current / today / yesterday / factor） */
+    {
+        st->energy.valid = 0;
+        st->energy.power_w = -1.0f;
+        st->energy.voltage_v = -1.0f;
+        st->energy.current_a = -1.0f;
+        st->energy.today_kwh = -1.0f;
+        st->energy.yesterday_kwh = -1.0f;
+        st->energy.power_factor = -1.0f;
+
+        const char *p = body;
+        while ((p = strstr(p, "\"entity_id\"")) != NULL) {
+            char eid[64], sv[32] = "";
+            if (extract_eid(p + 11, eid, sizeof(eid)) == 0 &&
+                strncmp(eid, "sensor.", 7) == 0 &&
+                (str_contains_ci(eid, "tasmota_energy_") ||
+                 str_contains_ci(eid, "home_energy") ||
+                 str_contains_ci(eid, "total_power"))) {
+                slice_entity(p, ent_buf, sizeof(ent_buf));
+                if (s1e_json_get_string(ent_buf, "state", sv, sizeof(sv)) == 0 &&
+                    (isdigit((unsigned char)sv[0]) || sv[0] == '-')) {
+                    float val = (float)atof(sv);
+                    if (str_contains_ci(eid, "_power") && !str_contains_ci(eid, "apparent") && !str_contains_ci(eid, "reactive")) {
+                        st->energy.power_w = val;
+                        st->energy.valid = 1;
+                    } else if (str_contains_ci(eid, "_voltage")) {
+                        st->energy.voltage_v = val;
+                        st->energy.valid = 1;
+                    } else if (str_contains_ci(eid, "_current")) {
+                        st->energy.current_a = val;
+                        st->energy.valid = 1;
+                    } else if (str_contains_ci(eid, "_today")) {
+                        st->energy.today_kwh = val;
+                        st->energy.valid = 1;
+                    } else if (str_contains_ci(eid, "_yesterday")) {
+                        st->energy.yesterday_kwh = val;
+                    } else if (str_contains_ci(eid, "_factor")) {
+                        st->energy.power_factor = val;
+                    }
+                }
+            }
+            p += 11;
+        }
     }
 
     /* 9. scene.* / script.* 场景（最多 12 个） */

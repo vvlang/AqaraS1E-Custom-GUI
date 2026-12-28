@@ -9,6 +9,7 @@
 static int kind_from_str(const char *s)
 {
     if (strcmp(s, "dashboard") == 0)  return PG_DASHBOARD;
+    if (strcmp(s, "energy") == 0)     return PG_ENERGY;
     if (strcmp(s, "lights") == 0)     return PG_LIGHTS;
     if (strcmp(s, "covers") == 0)     return PG_COVERS;
     if (strcmp(s, "climate") == 0)    return PG_CLIMATE;
@@ -26,6 +27,7 @@ const char *rsd_page_kind_name(int kind)
 {
     switch (kind) {
     case PG_DASHBOARD:  return "综合首页";
+    case PG_ENERGY:     return "全屋用电";
     case PG_LIGHTS:     return "灯控";
     case PG_COVERS:     return "窗帘";
     case PG_CLIMATE:    return "空调";
@@ -355,6 +357,7 @@ static int has_entities_for_kind(int kind, const rsd_state *st)
 {
     switch (kind) {
     case PG_DASHBOARD:  return 1;
+    case PG_ENERGY:     return st->energy.valid;
     case PG_LIGHTS:     return st->light_count > 0;
     case PG_COVERS:     return st->cover_count > 0;
     case PG_CLIMATE:    return st->climate_count > 0;

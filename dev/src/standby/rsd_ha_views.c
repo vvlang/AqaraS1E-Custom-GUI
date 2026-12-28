@@ -168,6 +168,96 @@ static int tap_device_bar(int x, int y, int count, int *cur_idx, int beep_on)
     return 0;
 }
 
+/* ======================== 0. 全屋用电面板 (Power / Voltage / Current / Today) ======================== */
+
+void rsd_render_energy(rsd_canvas *cv, const struct tm *t,
+                       const rsd_state *st, const rsd_palette *p)
+{
+    gfx_clear(cv, p->bg);
+    draw_header(cv, "全屋用电", t, p);
+
+    const rsd_energy *en = &st->energy;
+    if (!en->valid) {
+        draw_card_box(cv, 24.0f, 96.0f, 432.0f, 290.0f, 28.0f, p->card, p->border, 255);
+        gfx_draw_text_center(cv, 240, 224, "未发现全屋电表传感器", 2, p->secondary, 220);
+        return;
+    }
+
+    float pw = (en->power_w >= 0.0f) ? en->power_w : 0.0f;
+    rsd_rgb pcol = (pw >= 2500.0f) ? p->alert : ((pw >= 1000.0f) ? p->accent : p->ok);
+
+    /* 上半主卡：全屋实时功率 + 负载进度条 + 功率因数/昨日用电 (y=56..256) */
+    draw_card_box(cv, 24.0f, 56.0f, 432.0f, 200.0f, 30.0f, p->card, pcol, 255);
+
+    gfx_fill_circle(cv, 50.0f, 84.0f, 5.5f, pcol, 255);
+    gfx_draw_text(cv, 64, 74, "全屋实时功率", 2, p->secondary, 240);
+
+    if (en->yesterday_kwh >= 0.0f) {
+        char yb[32];
+        snprintf(yb, sizeof(yb), "昨日 %.1f度", en->yesterday_kwh);
+        gfx_draw_text(cv, 434 - gfx_text_width(yb, 1), 77, yb, 1, p->muted, 230);
+    }
+
+    {
+        char pbuf[24];
+        snprintf(pbuf, sizeof(pbuf), "%.0f", pw);
+        gfx_draw_big_string(cv, pbuf, 222.0f, 108.0f, 54.0f, 88.0f, 8.2f, 10.0f, p->primary);
+        gfx_draw_text(cv, 336, 162, "W", 3, pcol, 255);
+    }
+
+    /* 负载水平指示条（以 4000W 满载为参考） */
+    {
+        float bx = 44.0f, by = 212.0f, bw = 392.0f, bh = 12.0f;
+        float frac = pw / 4000.0f;
+        if (frac < 0.04f && pw > 0.0f) frac = 0.04f;
+        if (frac > 1.0f) frac = 1.0f;
+        gfx_fill_rrect(cv, bx, by, bw, bh, 6.0f, p->bg, 240);
+        gfx_fill_rrect(cv, bx, by, bw * frac, bh, 6.0f, pcol, 235);
+    }
+
+    if (en->power_factor >= 0.0f) {
+        char fb[32];
+        snprintf(fb, sizeof(fb), "功率因数 %.2f", en->power_factor);
+        gfx_draw_text_center(cv, 240, 231, fb, 1, p->secondary, 220);
+    }
+
+    /* 下半三卡：电压 (V) | 电流 (A) | 今日用电 (kWh) (y=270..458) */
+    const float cy = 270.0f, ch = 188.0f, cw = 136.0f;
+
+    /* 卡 1：电压 */
+    draw_card_box(cv, 24.0f, cy, cw, ch, 26.0f, p->card, p->border, 255);
+    gfx_draw_text_center(cv, 92, (int)cy + 22, "电压", 2, p->cool, 245);
+    {
+        char vb[16];
+        if (en->voltage_v >= 0.0f) snprintf(vb, sizeof(vb), "%.0f", en->voltage_v);
+        else snprintf(vb, sizeof(vb), "--");
+        gfx_draw_text_center(cv, 92, (int)cy + 78, vb, 3, p->primary, 255);
+        gfx_draw_text_center(cv, 92, (int)cy + 136, "V", 2, p->secondary, 230);
+    }
+
+    /* 卡 2：电流 */
+    draw_card_box(cv, 172.0f, cy, cw, ch, 26.0f, p->card, p->border, 255);
+    gfx_draw_text_center(cv, 240, (int)cy + 22, "电流", 2, p->ok, 245);
+    {
+        char ab[16];
+        if (en->current_a >= 0.0f) snprintf(ab, sizeof(ab), "%.2f", en->current_a);
+        else snprintf(ab, sizeof(ab), "--");
+        gfx_draw_text_center(cv, 240, (int)cy + 78, ab, 3, p->primary, 255);
+        gfx_draw_text_center(cv, 240, (int)cy + 136, "A", 2, p->secondary, 230);
+    }
+
+    /* 卡 3：今日用电 */
+    draw_card_box(cv, 320.0f, cy, cw, ch, 26.0f, p->card, p->accent, 255);
+    gfx_draw_text_center(cv, 388, (int)cy + 22, "今日用电", 2, p->accent, 250);
+    {
+        char kb[16];
+        if (en->today_kwh >= 0.0f) snprintf(kb, sizeof(kb), "%.1f", en->today_kwh);
+        else snprintf(kb, sizeof(kb), "--");
+        gfx_draw_text_center(cv, 388, (int)cy + 78, kb, 3, p->primary, 255);
+        gfx_draw_text_center(cv, 388, (int)cy + 136, "kWh", 2, p->accent, 235);
+    }
+}
+
 /* ======================== 1. 灯控页面 (Adaptive Multi-Light Grid) ======================== */
 
 static void light_grid_geom(int n_show, int idx_in_page,

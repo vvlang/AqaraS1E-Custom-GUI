@@ -19,6 +19,8 @@
 #include "rsd_gfx.h"
 #include <time.h>
 
+void rsd_render_energy(rsd_canvas *cv, const struct tm *t,
+                       const rsd_state *st, const rsd_palette *p);
 void rsd_render_lights(rsd_canvas *cv, const struct tm *t,
                        const rsd_state *st, const rsd_palette *p);
 void rsd_render_climate(rsd_canvas *cv, const struct tm *t,

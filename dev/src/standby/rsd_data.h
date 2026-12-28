@@ -85,6 +85,16 @@ typedef struct {
 } rsd_camera;
 
 typedef struct {
+    int   valid;
+    float power_w;
+    float voltage_v;
+    float current_a;
+    float today_kwh;
+    float yesterday_kwh;
+    float power_factor;
+} rsd_energy;
+
+typedef struct {
     /* 本机硬件 */
     int   has_power;
     float power_w;
@@ -159,6 +169,9 @@ typedef struct {
     int        camera_count;
     int        camera_idx;
     rsd_camera cameras[RSD_MAX_CAMERAS];
+
+    /* HA 全屋用电（功率 / 电压 / 电流 / 今日用电） */
+    rsd_energy energy;
 
     /* HA 场景 / 脚本（支持分页） */
     int         scene_count;

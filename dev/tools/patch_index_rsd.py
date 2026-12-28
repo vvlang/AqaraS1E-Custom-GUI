@@ -288,6 +288,7 @@ THEME_AND_PRUNE_JS = """<!-- RSD-THEME-JS-BEGIN -->
 
   var RSD_PAGE_META=[
     {id:'dashboard',  icon:'🏠', title:'综合首页', desc:'圆表盘 + 大日历 + 天气温度 + 实时功率 & 物理 3 路开关', domains:[]},
+    {id:'energy',     icon:'⚡', title:'全屋用电', desc:'全屋实时功率 + 电压 + 电流 + 今日/昨日用电量（自动匹配总电表）', domains:[]},
     {id:'lights',     icon:'💡', title:'灯控页面', desc:'自适应 2/4/6 卡片网格 + 分页 + 全部开启/关闭', domains:['light','switch','relay']},
     {id:'covers',     icon:'🪟', title:'窗帘页面', desc:'多窗帘顶部胶囊切换 + 开合度可视化轨 + 全开/暂停/全关', domains:['cover']},
     {id:'climate',    icon:'❄️', title:'空调页面', desc:'多空调切换 + 超大温度调节 + 制冷/制热/除湿/关闭', domains:['climate']},

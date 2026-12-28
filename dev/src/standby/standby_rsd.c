@@ -1079,6 +1079,7 @@ static void render_frame(rsd_canvas *cv, int page, const rsd_prefs *pr,
     int kind = kinds[idx];
     switch (kind) {
     case PG_DASHBOARD:  render_widgets(cv, t, sub_sec, st, p);       break;
+    case PG_ENERGY:     rsd_render_energy(cv, t, st, p);             break;
     case PG_LIGHTS:     rsd_render_lights(cv, t, st, p);             break;
     case PG_COVERS:     rsd_render_cover(cv, t, st, p);              break;
     case PG_CLIMATE:    rsd_render_climate(cv, t, st, p);            break;
@@ -1284,6 +1285,7 @@ static int handle_tap(int page, int x, int y, rsd_state *st, rsd_prefs *pr,
     if (idx < 0 || idx >= active_n) return 0;
     switch (kinds[idx]) {
     case PG_DASHBOARD:  return tap_widgets_relays(x, y, st, pr->beep_on);
+    case PG_ENERGY:     return 5; /* 点击全屋用电页任意处立即刷新电表读数 */
     case PG_LIGHTS:     return rsd_tap_lights(x, y, st, pr->beep_on);
     case PG_COVERS:     return rsd_tap_cover(x, y, st, pr->beep_on);
     case PG_CLIMATE:    return rsd_tap_climate(x, y, st, pr->beep_on);
