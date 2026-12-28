@@ -264,7 +264,7 @@ THEME_AND_PRUNE_JS = """<!-- RSD-THEME-JS-BEGIN -->
     var ed=document.getElementById('tab-editor');
     if(ed && !document.getElementById('rsdPageManager')){
       Array.prototype.forEach.call(ed.children, function(ch){ ch.style.display='none'; });
-      var navEd=document.querySelector('button[onclick*="switchTab(\'editor\'"]');
+      var navEd=document.querySelector('button[onclick*="editor"]');
       if(navEd) navEd.textContent='🎨 模板页面与设备管理';
       var pm=document.createElement('div');
       pm.id='rsdPageManager';
