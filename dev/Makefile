@@ -31,7 +31,7 @@ TARGET_ARCH := -march=armv7-a -mfpu=vfpv3-d16 -mfloat-abi=hard
 # 体积优化：函数/数据分段 + 链接期回收未引用段 + 剥符号。
 # 静态链接 glibc 本体会让每个程序膨胀到 400KB+，靠 gc-sections 能砍掉大部分。
 SIZE_FLAGS := -Os -ffunction-sections -fdata-sections
-SIZE_LDF   := -Wl,--gc-sections -Wl,--as-needed
+SIZE_LDF   := -Wl,--gc-sections -Wl,--as-needed -Wl,-z,max-page-size=4096
 
 WARN := -Wall -Wextra -Wno-unused-parameter
 
