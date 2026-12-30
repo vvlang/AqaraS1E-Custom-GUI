@@ -699,7 +699,6 @@ void rsd_state_poll_ha_cb(rsd_state *st, void (*on_states)(const char *json, voi
     }
 
     const char *body = (const char *)r.body;
-    if (on_states) on_states(body, ud);
 
     /* 1. weather.* */
     const char *wblk = find_entity_block(body, "weather", 0);
@@ -1010,6 +1009,9 @@ void rsd_state_poll_ha_cb(rsd_state *st, void (*on_states)(const char *json, voi
             p += 11;
         }
     }
+
+    /* 在自动发现完成后再调用回调，使 rsd_pages.json 的自定义设备列表与改名覆盖生效 */
+    if (on_states) on_states(body, ud);
 
     s1e_http_free(&r);
 }
