@@ -431,7 +431,7 @@ static void ensure_backlight_on(int day_pct, int night_dim)
     static int last_dim = -1;
     static int saved_day_pct = 50;
     if (!night_dim && day_pct > 15) saved_day_pct = day_pct;
-    int target = night_dim ? 10 : saved_day_pct;
+    int target = night_dim ? 2 : saved_day_pct;
 
     FILE *f = fopen("/sys/class/pwm/pwmchip0/pwm0/enable", "r");
     int en = 1;
@@ -1687,14 +1687,20 @@ int main(int argc, char **argv)
         float anim_t = (float)t0 / 1000.0f;
 
         if (is_anim_view || dirty || tm_now.tm_sec != last_sec) {
+            int ndim = is_night_dim(pr.theme, &tm_now);
             if (tm_now.tm_sec != last_sec) {
                 last_sec = tm_now.tm_sec;
                 if (st.scene_flash_idx >= 0) st.scene_flash_idx = -1;
-                ensure_backlight_on(st.backlight_pct, is_night_dim(pr.theme, &tm_now));
+                ensure_backlight_on(st.backlight_pct, ndim);
             }
             dirty = 0;
             render_frame(&cv, view, &pr, &sctx, &g_pages_cfg, reboot_armed,
                          rt.tv_sec, &tm_now, sub, anim_t, &st);
+            if (ndim && !g_nf.active) {
+                /* 夜间在 2% 硬件背光基础上再叠 50% 等比软件压暗，纯原色且真正不刺眼 */
+                for (int i = 0; i < RSD_W * RSD_H * 3; i++)
+                    cv.buf[i] = (uint8_t)(cv.buf[i] >> 1);
+            }
             s1e_fb_blit_rgb(&fb, cv.buf, RSD_W, RSD_H);
             if (t0 - last_web_ms >= 100) {
                 last_web_ms = t0;

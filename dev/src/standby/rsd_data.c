@@ -275,7 +275,7 @@ int rsd_set_backlight(int pct)
 {
     char s_per[64], s_val[64];
     long period = 200000;
-    if (pct < 5) pct = 5;
+    if (pct < 1) pct = 1;
     if (pct > 100) pct = 100;
     if (read_first_line("/sys/class/pwm/pwmchip0/pwm0/period", s_per, sizeof(s_per)) == 0 &&
         atol(s_per) > 0)
