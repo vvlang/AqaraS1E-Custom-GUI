@@ -243,6 +243,34 @@ THEME_AND_PRUNE_JS = """<!-- RSD-THEME-JS-BEGIN -->
         +'</div>';
       setTab.insertBefore(tip, setTab.firstChild);
     }
+    var rngB=document.getElementById('rngBrightness');
+    var txtB=document.getElementById('txtBrightness');
+    if(rngB && !document.getElementById('rsdHwPwmInfo')){
+      rngB.min='1';
+      var pwmInfo=document.createElement('div');
+      pwmInfo.id='rsdHwPwmInfo';
+      pwmInfo.style.cssText='font-size:12px;color:var(--text-secondary);margin-top:8px;';
+      pwmInfo.textContent='正在读取实时硬件 PWM 背光...';
+      rngB.parentNode.appendChild(pwmInfo);
+      window.rsdRefreshHwBrightness=function(){
+        rsdExec('cat /sys/class/pwm/pwmchip0/pwm0/duty_cycle; echo /; cat /sys/class/pwm/pwmchip0/pwm0/period; echo /; cat /sys/class/pwm/pwmchip0/pwm0/enable').then(function(txt){
+          var m=txt.match(/"output"\\s*:\\s*"([\\s\\S]*?)"\\s*\\}/);
+          var raw=m?m[1].replace(/\\\\n/g,'\\n'):txt;
+          var parts=raw.split('/').map(function(s){return parseInt(s.trim(),10);});
+          if(parts.length>=2 && parts[1]>0 && !isNaN(parts[0])){
+            var pct=Math.max(1, Math.min(100, Math.round(parts[0]*100/parts[1])));
+            rngB.value=String(pct);
+            if(txtB) txtB.innerText=pct+'%';
+            var hr=new Date().getHours();
+            var isNight=(rsdState.theme===1)||(rsdState.theme===2 && (hr>=22 || hr<7));
+            pwmInfo.textContent='实测硬件 PWM：'+pct+'%（duty '+parts[0]+' / '+parts[1]+'）'+(isNight?' · 🌙 夜间降光生效中（叠加 50% 画面压暗）':' · ☀️ 日间正常亮度');
+          }
+        }).catch(function(){});
+      };
+      setTimeout(window.rsdRefreshHwBrightness, 600);
+      var setBtn=document.querySelector('button[onclick*="switchTab(\\'settings\\'"]');
+      if(setBtn) setBtn.addEventListener('click', function(){ setTimeout(window.rsdRefreshHwBrightness, 200); });
+    }
 
     /* tab-ha_config: 隐藏旧锁屏文字与旧 ha_cards 列表 */
     hideCardByTitle('tab-ha_config', [
