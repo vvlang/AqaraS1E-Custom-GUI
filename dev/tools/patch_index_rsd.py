@@ -405,19 +405,26 @@ THEME_AND_PRUNE_JS = """<!-- RSD-THEME-JS-BEGIN -->
         } else {
           candidates.forEach(function(ent){
             var checked=selMap.hasOwnProperty(ent.entity_id);
-            var row=document.createElement('label');
-            row.style.cssText='display:flex;align-items:center;gap:8px;padding:4px 0;font-size:13px;cursor:pointer;';
-            row.innerHTML='<input type="checkbox" '+(checked?'checked':'')+' data-eid="'+ent.entity_id+'" data-name="'+ent.name.replace(/"/g,'&quot;')+'">'
-              +'<span style="color:var(--text-primary);">'+ent.name+'</span>'
-              +'<span style="color:var(--text-muted);font-size:11px;">'+ent.entity_id+'</span>';
-            row.querySelector('input').addEventListener('change', function(ev){
-              var eid=ev.target.dataset.eid, nm=ev.target.dataset.name;
-              if(ev.target.checked){
-                if(!pg.entities.some(function(x){return x.entity_id===eid;})) pg.entities.push({entity_id:eid, name:nm});
+            var curName=checked?selMap[ent.entity_id]:ent.name;
+            var row=document.createElement('div');
+            row.style.cssText='display:flex;align-items:center;gap:8px;padding:4px 0;font-size:13px;';
+            row.innerHTML='<input type="checkbox" '+(checked?'checked':'')+' data-eid="'+ent.entity_id+'" style="cursor:pointer;">'
+              +'<input type="text" class="form-input rsd-ent-name" value="'+curName.replace(/"/g,'&quot;')+'" placeholder="屏幕显示名" style="width:150px;padding:4px 8px;font-size:12px;">'
+              +'<span style="color:var(--text-muted);font-size:11px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">'+ent.entity_id+'</span>';
+            var chk=row.querySelector('input[type="checkbox"]');
+            var ninp=row.querySelector('.rsd-ent-name');
+            function syncEnt(){
+              var eid=chk.dataset.eid, nm=(ninp.value||ent.name).trim()||ent.name;
+              if(chk.checked){
+                var hit=pg.entities.find(function(x){return x.entity_id===eid;});
+                if(hit) hit.name=nm;
+                else pg.entities.push({entity_id:eid, name:nm});
               } else {
                 pg.entities=pg.entities.filter(function(x){return x.entity_id!==eid;});
               }
-            });
+            }
+            chk.addEventListener('change', syncEnt);
+            ninp.addEventListener('input', syncEnt);
             drawer.appendChild(row);
           });
         }

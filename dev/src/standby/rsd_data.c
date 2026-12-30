@@ -604,6 +604,75 @@ static const char *find_entity_block(const char *json, const char *domain,
     return first_hit;
 }
 
+/* 当米家/HA 给出通用占位名（如 "灯 灯光 (3)"）时，从 entity_id 拼音自动还原清晰中文房间+灯名 */
+static void smart_light_label(const char *eid, const char *fn, char *out, size_t cap)
+{
+    int is_generic = (!fn || !*fn ||
+                      strncmp(fn, "灯 灯光", strlen("灯 灯光")) == 0 ||
+                      strncmp(fn, "灯光", strlen("灯光")) == 0 ||
+                      strcmp(fn, "灯") == 0);
+    if (!is_generic) {
+        if (cap > 0) {
+            strncpy(out, fn, cap - 1);
+            out[cap - 1] = '\0';
+        }
+        return;
+    }
+
+    static const struct { const char *py; const char *zh; } ROOMS[] = {
+        { "wei_sheng_jian", "卫生间" },
+        { "ke_ting",        "客厅" },
+        { "men_ting",       "门厅" },
+        { "xuan_guan",      "玄关" },
+        { "zhu_wo",         "主卧" },
+        { "ci_wo",          "次卧" },
+        { "wo_shi",         "卧室" },
+        { "chu_fang",       "厨房" },
+        { "can_ting",       "餐厅" },
+        { "yang_tai",       "阳台" },
+        { "shu_fang",       "书房" },
+        { "zou_lang",       "走廊" },
+        { "yi_mao_jian",    "衣帽间" },
+    };
+    static const struct { const char *py; const char *zh; } KINDS[] = {
+        { "bi_deng",    "壁灯" },
+        { "tong_deng",  "筒灯" },
+        { "she_deng",   "射灯" },
+        { "deng_dai",   "灯带" },
+        { "xi_ding",    "吸顶灯" },
+        { "diao_deng",  "吊灯" },
+        { "zhu_deng",   "主灯" },
+        { "deng",       "灯" },
+    };
+
+    const char *room = "";
+    for (size_t i = 0; i < sizeof(ROOMS) / sizeof(ROOMS[0]); i++) {
+        if (str_contains_ci(eid, ROOMS[i].py)) { room = ROOMS[i].zh; break; }
+    }
+    const char *kind = "灯";
+    for (size_t i = 0; i < sizeof(KINDS) / sizeof(KINDS[0]); i++) {
+        if (str_contains_ci(eid, KINDS[i].py)) { kind = KINDS[i].zh; break; }
+    }
+
+    char num[8] = "";
+    size_t elen = strlen(eid);
+    if (elen >= 2 && isdigit((unsigned char)eid[elen - 1])) {
+        size_t j = elen - 1;
+        while (j > 0 && isdigit((unsigned char)eid[j - 1])) j--;
+        if (j > 0 && eid[j - 1] == '_') {
+            snprintf(num, sizeof(num), "%.4s", eid + j);
+        }
+    }
+
+    if (room[0]) {
+        snprintf(out, cap, "%s%s%s", room, kind, num);
+    } else if (fn && *fn) {
+        if (cap > 0) { strncpy(out, fn, cap - 1); out[cap - 1] = '\0'; }
+    } else {
+        snprintf(out, cap, "%s%s", kind, num);
+    }
+}
+
 void rsd_state_poll_ha(rsd_state *st)
 {
     rsd_state_poll_ha_cb(st, NULL, NULL);
@@ -684,15 +753,22 @@ void rsd_state_poll_ha_cb(rsd_state *st, void (*on_states)(const char *json, voi
         while ((p = strstr(p, "\"entity_id\"")) != NULL && st->light_count < RSD_MAX_LIGHTS) {
             char eid[64], raw_st[24] = "";
             if (extract_eid(p + 11, eid, sizeof(eid)) == 0 &&
-                strncmp(eid, "light.", 6) == 0) {
+                strncmp(eid, "light.", 6) == 0 &&
+                !str_contains_ci(eid, "indicator_light")) {
                 slice_entity(p, ent_buf, sizeof(ent_buf));
                 s1e_json_get_string(ent_buf, "state", raw_st, sizeof(raw_st));
                 if (strcmp(raw_st, "on") == 0 || strcmp(raw_st, "off") == 0) {
+                    char raw_lbl[64] = "";
+                    extract_label(ent_buf, eid + 6, raw_lbl, sizeof(raw_lbl), "灯光");
+                    if (strstr(raw_lbl, "指示灯") != NULL || strstr(raw_lbl, "屏幕亮度") != NULL) {
+                        p += 11;
+                        continue;
+                    }
                     rsd_ha_tile *tl = &st->lights[st->light_count++];
                     memset(tl, 0, sizeof(*tl));
                     snprintf(tl->entity_id, sizeof(tl->entity_id), "%s", eid);
                     snprintf(tl->domain, sizeof(tl->domain), "light");
-                    extract_label(ent_buf, eid + 6, tl->label, sizeof(tl->label), "灯光");
+                    smart_light_label(eid, raw_lbl, tl->label, sizeof(tl->label));
                     tl->is_on = (strcmp(raw_st, "on") == 0) ? 1 : 0;
                     if (st->tile_count < RSD_MAX_TILES)
                         st->tiles[st->tile_count++] = *tl;
